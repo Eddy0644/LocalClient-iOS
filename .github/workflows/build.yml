@@ -46,6 +46,9 @@ jobs:
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: python3 build-system/ci.py configure
 
+      - name: Check packaging policy
+        run: python3 -m unittest discover -s build-system/tests -p test_ci.py
+
       - name: Check local policy
         shell: bash
         run: |
@@ -71,7 +74,7 @@ jobs:
             --codesigningInformationPath=build-input/codesigning \
             --configuration=release_arm64 \
             --buildNumber="$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/build.log"
-          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/LocalClient.ipa
+          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/LocalClient-TrollStore.ipa
 
       - uses: actions/upload-artifact@v4
         with:

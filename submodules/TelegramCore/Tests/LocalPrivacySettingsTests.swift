@@ -16,6 +16,10 @@ final class LocalPrivacySettingsTests: XCTestCase {
         return encoder.makeData()
     }
 
+    private func user(id: PeerId, flags: TelegramUserFlags) -> TelegramUser {
+        return TelegramUser(id: id, accessHash: nil, firstName: "Account", lastName: nil, username: nil, phone: nil, photo: [], botInfo: nil, restrictionInfo: nil, flags: flags, emojiStatus: nil, usernames: [], storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
+    }
+
     func testExactPresenceBinsAtBoundariesAndExtremeTimestamps() {
         let now: Int32 = 2000000000
         let day: Int32 = 24 * 60 * 60
@@ -133,7 +137,7 @@ final class LocalPrivacySettingsTests: XCTestCase {
         }
         settings.update(accountPeerId: self.otherAccountId) { $0 = LocalPrivacyPreferences(hideOwnPremium: true) }
 
-        let user = TelegramUser(id: self.accountId, accessHash: nil, firstName: "Account", lastName: nil, username: nil, phone: nil, photo: [], botInfo: nil, restrictionInfo: nil, flags: [.isPremium], emojiStatus: nil, usernames: [], storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
+        let user = self.user(id: self.accountId, flags: [.isPremium])
         let own = try XCTUnwrap(user.withLocalPresentationContext(accountPeerId: self.accountId, peerId: user.id) as? TelegramUser)
         XCTAssertFalse(own.isPremium)
         XCTAssertTrue(own.isPremiumForServer)
@@ -151,5 +155,30 @@ final class LocalPrivacySettingsTests: XCTestCase {
         settings.update(accountPeerId: self.accountId) { $0 = LocalPrivacyPreferences() }
         XCTAssertTrue(own.isPremium)
         XCTAssertEqual(EnginePeer.Presence(scoped), EnginePeer.Presence(raw))
+    }
+
+    func testChatListMessagingPermissionUsesActualPremiumWhileLocallyHidden() throws {
+        let settings = LocalPrivacySettings.shared
+        let previous = settings.current(accountPeerId: self.accountId)
+        defer { settings.update(accountPeerId: self.accountId) { $0 = previous } }
+        settings.update(accountPeerId: self.accountId) { $0.hideOwnPremium = true }
+
+        let target = self.user(id: self.peerId, flags: [.requirePremium])
+        let entry = ChatListEntry.MessageEntry(ChatListEntry.MessageEntryData(
+            index: ChatListIndex(pinningIndex: nil, messageIndex: MessageIndex(id: MessageId(peerId: target.id, namespace: Namespaces.Message.Cloud, id: 1), timestamp: 1)),
+            messages: [], readState: nil, isRemovedFromTotalUnreadCount: false,
+            embeddedInterfaceState: nil, renderedPeer: RenderedPeer(peer: target), presence: nil,
+            summaryInfo: [:], forumTopicData: nil, topForumTopics: [], hasFailed: false,
+            isContact: false, autoremoveTimeout: nil, storyStats: nil,
+            extractedCachedData: ExtractedChatListItemCachedData(isPremiumRequiredToMessage: true)
+        ))
+
+        for actualPremium in [true, false] {
+            let raw = self.user(id: self.accountId, flags: actualPremium ? [.isPremium] : [])
+            let account = try XCTUnwrap(raw.withLocalPresentationContext(accountPeerId: self.accountId, peerId: self.accountId) as? TelegramUser)
+            XCTAssertFalse(account.isPremium)
+            let item = try XCTUnwrap(EngineChatList.Item(entry, accountPeerId: self.accountId, accountPeer: account, displayAsTopicList: false))
+            XCTAssertEqual(item.isPremiumRequiredToMessage, !actualPremium)
+        }
     }
 }

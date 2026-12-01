@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Prepare an unsigned, independently identified build and inspect its device IPA."""
+"""Build without an Apple identity, then package an entitlement-bearing TrollStore IPA."""
 
 import argparse
 from datetime import datetime, timedelta
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import plistlib
 import re
-import shutil
+import stat
 import struct
 import subprocess
 import tempfile
@@ -94,17 +94,130 @@ def configure():
         "build --features=disable_legacy_signing\n"
         f"common --repository_cache={cache}\n"
     )
-    print("Prepared unsigned device configuration")
+    print("Prepared device configuration without an Apple signing identity")
+
+
+def bundle_entitlements(bundle_id):
+    if bundle_id != BUNDLE_ID and not bundle_id.startswith(BUNDLE_ID + "."):
+        raise ValueError(f"Unexpected application identifier: {bundle_id}")
+    # Keep this fork sandboxed. TrollStore preserves these claims, but cannot infer
+    # Telegram's shared container from an unsigned executable or from Info.plist.
+    entitlements = {
+        "application-identifier": f"{TEAM_ID}.{bundle_id}",
+        "com.apple.developer.team-identifier": TEAM_ID,
+        "com.apple.security.application-groups": [f"group.{BUNDLE_ID}"],
+        "keychain-access-groups": [f"{TEAM_ID}.{bundle_id}", f"group.{BUNDLE_ID}"],
+        "get-task-allow": False,
+    }
+    if bundle_id == BUNDLE_ID:
+        entitlements["aps-environment"] = "production"
+    return entitlements
+
+
+def extract_app(archive, destination):
+    seen = set()
+    for member in archive.infolist():
+        path = PurePosixPath(member.filename)
+        if (member.filename in seen or path.is_absolute() or ".." in path.parts
+                or "\\" in member.filename or stat.S_ISLNK(member.external_attr >> 16)
+                or not (path == PurePosixPath("Payload")
+                        or path.is_relative_to("Payload/Telegram.app"))):
+            raise ValueError(f"Unexpected archive member: {member.filename}")
+        seen.add(member.filename)
+    archive.extractall(destination)
+    for member in archive.infolist():
+        mode = (member.external_attr >> 16) & 0o777
+        (destination / member.filename).chmod(mode or (0o755 if member.is_dir() else 0o644))
 
 
 def package(source, destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source, destination)
-    # Placeholder profiles are build inputs, not valid signing material for installation.
-    subprocess.run([
-        "zip", "-d", str(destination), "Payload/*/embedded.mobileprovision",
-    ], check=True)
-    verify(destination)
+    with tempfile.TemporaryDirectory() as temporary:
+        staging = Path(temporary)
+        with zipfile.ZipFile(source) as archive:
+            extract_app(archive, staging)
+        app = staging / "Payload/Telegram.app"
+        # These are Bazel inputs, not valid Apple provisioning profiles.
+        for profile in app.rglob("embedded.mobileprovision"):
+            profile.unlink()
+        signing = ["/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none"]
+        # Sign inside-out, without --deep signing or granting app entitlements to libraries.
+        libraries = list(app.rglob("*.dylib")) + list(app.rglob("*.framework"))
+        for library in sorted(libraries, key=lambda path: len(path.parts), reverse=True):
+            subprocess.run(signing + [str(library)], check=True)
+        bundles = sorted(app.rglob("*.appex"), key=lambda path: len(path.parts), reverse=True) + [app]
+        entitlements_path = staging / "entitlements.plist"
+        for bundle in bundles:
+            info = plistlib.loads((bundle / "Info.plist").read_bytes())
+            entitlements_path.write_bytes(plistlib.dumps(bundle_entitlements(info["CFBundleIdentifier"])))
+            subprocess.run(signing + ["--generate-entitlement-der", "--entitlements", str(entitlements_path), str(bundle)], check=True)
+        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+        destination.unlink(missing_ok=True)
+        subprocess.run(["zip", "-q", "-r", str(destination.resolve()), "Payload"], cwd=staging, check=True)
+
+    metadata = verify(destination)
+    metadata.update(commit=os.environ.get("GITHUB_SHA"), run=os.environ.get("GITHUB_RUN_ID"))
+    destination.with_suffix(".ipa.sha256").write_text(f"{metadata['sha256']}  {destination.name}\n")
+    destination.with_suffix(".build.json").write_text(json.dumps(metadata, indent=2) + "\n")
+
+
+def inspect_macho(binary):
+    header = binary.read(32)
+    if len(header) != 32:
+        raise ValueError("Truncated Mach-O header")
+    magic, cpu, _, _, command_count, command_size, _, _ = struct.unpack("<8I", header)
+    if magic != 0xFEEDFACF or cpu != 0x0100000C:
+        raise ValueError("Expected a 64-bit ARM device executable")
+    commands = binary.read(command_size)
+    offset = 0
+    platform = minimum_os = signature = None
+    for _ in range(command_count):
+        if offset + 8 > len(commands):
+            raise ValueError("Truncated Mach-O load commands")
+        command, size = struct.unpack_from("<II", commands, offset)
+        if size < 8 or offset + size > len(commands):
+            raise ValueError("Invalid Mach-O load command")
+        if command == 0x32 and size >= 24:  # LC_BUILD_VERSION
+            platform, minimum_os = struct.unpack_from("<II", commands, offset + 8)
+        elif command == 0x1D and size >= 16:  # LC_CODE_SIGNATURE
+            signature = struct.unpack_from("<II", commands, offset + 8)
+        elif command == 0x2C and size >= 24:  # LC_ENCRYPTION_INFO_64
+            if struct.unpack_from("<I", commands, offset + 16)[0] != 0:
+                raise ValueError("Encrypted executable")
+        offset += size
+    if platform != 2:
+        raise ValueError("Expected an iOS device build, not a simulator build")
+    if minimum_os > 15 << 16:
+        raise ValueError("Executable does not support iOS 15.0")
+    if signature is None:
+        raise ValueError("Missing code signature and embedded entitlements")
+    binary.seek(signature[0])
+    blob = binary.read(signature[1])
+    if len(blob) != signature[1] or len(blob) < 12:
+        raise ValueError("Truncated code signature")
+    magic, length, count = struct.unpack_from(">III", blob)
+    if magic != 0xFADE0CC0 or length > len(blob) or 12 + count * 8 > length:
+        raise ValueError("Invalid code signature superblob")
+    entitlements = None
+    has_der = is_adhoc = False
+    slots = set()
+    for index in range(count):
+        slot, start = struct.unpack_from(">II", blob, 12 + index * 8)
+        if slot in slots or start < 12 + count * 8 or start + 8 > length:
+            raise ValueError("Invalid code signature slot")
+        slots.add(slot)
+        magic, size = struct.unpack_from(">II", blob, start)
+        if size < 8 or start + size > length:
+            raise ValueError("Truncated code signature slot")
+        if slot == 0 and magic == 0xFADE0C02 and size >= 44:
+            is_adhoc = bool(struct.unpack_from(">I", blob, start + 12)[0] & 2)
+        elif slot == 5 and magic == 0xFADE7171:
+            entitlements = plistlib.loads(blob[start + 8:start + size])
+        elif slot == 7 and magic == 0xFADE7172:
+            has_der = size > 8
+    if not is_adhoc:
+        raise ValueError("Expected an ad-hoc signature, not an Apple distribution identity")
+    return entitlements, has_der
 
 
 def verify(path):
@@ -113,47 +226,58 @@ def verify(path):
         info = plistlib.loads(archive.read(root + "Info.plist"))
         if info["CFBundleIdentifier"] != BUNDLE_ID:
             raise ValueError("Unexpected application identifier")
-        executable = info["CFBundleExecutable"]
-        with archive.open(root + executable) as binary:
-            header = binary.read(32)
-            magic, cpu, _, _, command_count, command_size, _, _ = struct.unpack("<8I", header)
-            if magic != 0xFEEDFACF or cpu != 0x0100000C:
-                raise ValueError("Expected a 64-bit ARM device executable")
-            commands = binary.read(command_size)
-        offset = 0
-        platform = None
-        for _ in range(command_count):
-            command, size = struct.unpack_from("<II", commands, offset)
-            if size < 8 or offset + size > len(commands):
-                raise ValueError("Invalid Mach-O load command")
-            if command == 0x32:  # LC_BUILD_VERSION: iOS=2, iOS Simulator=7.
-                platform = struct.unpack_from("<I", commands, offset + 8)[0]
-            offset += size
-        if platform != 2:
-            raise ValueError("Expected an iOS device build, not a simulator build")
-        if any(name.endswith("embedded.mobileprovision") for name in archive.namelist()):
-            raise ValueError("Unsigned distribution must not contain a provisioning profile")
-        if root + "_CodeSignature/CodeResources" in archive.namelist():
-            raise ValueError("Expected an unsigned application bundle")
+        names = set(archive.namelist())
+        if any(name.endswith("embedded.mobileprovision") for name in names):
+            raise ValueError("Distribution must not contain a placeholder provisioning profile")
+        verified_bundles = []
+        for name in sorted(names):
+            if not name.endswith("/Info.plist"):
+                continue
+            bundle = PurePosixPath(name).parent
+            if bundle.suffix not in (".app", ".appex", ".framework"):
+                continue
+            bundle_info = plistlib.loads(archive.read(name))
+            if tuple(map(int, bundle_info["MinimumOSVersion"].split("."))) > (15, 0, 0):
+                raise ValueError(f"Bundle does not support iOS 15.0: {bundle}")
+            with archive.open(str(bundle / bundle_info["CFBundleExecutable"])) as binary:
+                entitlements, has_der = inspect_macho(binary)
+            if str(bundle / "_CodeSignature/CodeResources") not in names:
+                raise ValueError(f"Missing resource seal: {bundle}")
+            if bundle.suffix in (".app", ".appex"):
+                if entitlements != bundle_entitlements(bundle_info["CFBundleIdentifier"]):
+                    raise ValueError(f"Incorrect App Group, Keychain or identity entitlements: {bundle}")
+                if not has_der:
+                    raise ValueError(f"Missing iOS 15 DER entitlements: {bundle}")
+            elif entitlements:
+                raise ValueError(f"Framework must not carry application entitlements: {bundle}")
+            verified_bundles.append(bundle_info["CFBundleIdentifier"])
+        for name in names:
+            if name.endswith(".dylib"):
+                with archive.open(name) as binary:
+                    entitlements, _ = inspect_macho(binary)
+                if entitlements:
+                    raise ValueError(f"Library must not carry application entitlements: {name}")
 
     digest = hashlib.sha256()
     with path.open("rb") as source:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(chunk)
-    path.with_suffix(".ipa.sha256").write_text(f"{digest.hexdigest()}  {path.name}\n")
     metadata = {
-        "commit": os.environ.get("GITHUB_SHA"),
-        "run": os.environ.get("GITHUB_RUN_ID"),
         "bundle_id": info["CFBundleIdentifier"],
         "version": info["CFBundleShortVersionString"],
         "build": info["CFBundleVersion"],
         "architecture": "arm64",
         "platform": "iOS device",
-        "signed": False,
+        "minimum_os": info["MinimumOSVersion"],
+        "signed": True,
+        "signing": "ad-hoc",
+        "installation": "TrollStore",
+        "apple_distribution_signed": False,
+        "verified_bundles": verified_bundles,
         "sha256": digest.hexdigest(),
     }
-    path.with_suffix(".build.json").write_text(json.dumps(metadata, indent=2) + "\n")
     print(json.dumps(metadata, indent=2))
+    return metadata
 
 
 if __name__ == "__main__":

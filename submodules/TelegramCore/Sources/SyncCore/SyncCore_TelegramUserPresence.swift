@@ -1,3 +1,4 @@
+import Foundation
 import Postbox
 
 public enum UserPresenceStatus: Comparable, PostboxCoding {
@@ -80,7 +81,26 @@ public enum UserPresenceStatus: Comparable, PostboxCoding {
     }
 }
 
-public final class TelegramUserPresence: PeerPresence, Equatable {
+public final class TelegramUserPresence: PeerPresence, Equatable, PostboxLocalPresentationContext {
+    private var localPrivacyContext: (accountPeerId: PeerId, peerId: PeerId)?
+
+    public func withLocalPresentationContext(accountPeerId: PeerId, peerId: PeerId) -> PostboxCoding {
+        if let context = self.localPrivacyContext, context.accountPeerId == accountPeerId, context.peerId == peerId {
+            return self
+        }
+        let result = TelegramUserPresence(status: self.status, lastActivity: self.lastActivity)
+        result.localPrivacyContext = (accountPeerId, peerId)
+        return result
+    }
+
+    /// UI-only view. Raw status, activity and serialization remain available to synchronization code.
+    public var localPrivacyPresentation: LocalPrivacyPresence {
+        guard let context = self.localPrivacyContext else {
+            return LocalPrivacyPresence(status: self.status, lastActivity: self.lastActivity)
+        }
+        return localPrivacyPresence(self, preferences: LocalPrivacySettings.shared.current(accountPeerId: context.accountPeerId), peerId: context.peerId, timestamp: Int32(Date().timeIntervalSince1970))
+    }
+
     public let status: UserPresenceStatus
     public let lastActivity: Int32
     

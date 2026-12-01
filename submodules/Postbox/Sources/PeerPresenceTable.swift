@@ -10,6 +10,15 @@ final class PeerPresenceTable: Table {
     
     private var cachedPresences: [PeerId: PeerPresence] = [:]
     private var updatedPeerIds = Set<PeerId>()
+    var localPresentationAccountPeerId: PeerId?
+
+    private func contextualized(_ presence: PeerPresence, id: PeerId) -> PeerPresence {
+        if let accountPeerId = self.localPresentationAccountPeerId, let contextual = presence as? PostboxLocalPresentationContext,
+           let result = contextual.withLocalPresentationContext(accountPeerId: accountPeerId, peerId: id) as? PeerPresence {
+            return result
+        }
+        return presence
+    }
     
     private func key(_ id: PeerId) -> ValueBoxKey {
         self.sharedKey.setInt64(0, value: id.toInt64())
@@ -17,18 +26,23 @@ final class PeerPresenceTable: Table {
     }
     
     func set(id: PeerId, presence: PeerPresence) {
-        self.cachedPresences[id] = presence
+        self.cachedPresences[id] = self.contextualized(presence, id: id)
         self.updatedPeerIds.insert(id)
     }
     
     func get(_ id: PeerId) -> PeerPresence? {
         if let presence = self.cachedPresences[id] {
-            return presence
+            let result = self.contextualized(presence, id: id)
+            if result !== presence {
+                self.cachedPresences[id] = result
+            }
+            return result
         }
         if let value = self.valueBox.get(self.table, key: self.key(id)) {
             if let presence = PostboxDecoder(buffer: value).decodeRootObject() as? PeerPresence {
-                self.cachedPresences[id] = presence
-                return presence
+                let result = self.contextualized(presence, id: id)
+                self.cachedPresences[id] = result
+                return result
             }
         }
         return nil

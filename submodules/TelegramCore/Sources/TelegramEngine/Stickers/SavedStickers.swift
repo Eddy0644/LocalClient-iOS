@@ -28,7 +28,7 @@ public struct SavedStickerUpdateResult {
 
 func _internal_saveStickerWithResult(postbox: Postbox, network: Network, accountPeerId: PeerId, file: TelegramMediaFile) -> Signal<SavedStickerUpdateResult, AddSavedStickerError> {
     return postbox.transaction { transaction -> Signal<SavedStickerUpdateResult, AddSavedStickerError> in
-        let isPremium = transaction.getPeer(accountPeerId)?.isPremium ?? false
+        let isPremium = transaction.getPeer(accountPeerId)?.isPremiumForServer ?? false
         let items = transaction.getOrderedListItems(collectionId: Namespaces.OrderedItemList.CloudSavedStickers)
 
         let appConfiguration = transaction.getPreferencesEntry(key: PreferencesKeys.appConfiguration)?.get(AppConfiguration.self) ?? .defaultValue

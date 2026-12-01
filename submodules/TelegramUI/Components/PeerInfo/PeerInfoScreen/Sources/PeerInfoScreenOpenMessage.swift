@@ -25,7 +25,7 @@ extension PeerInfoScreenNode {
             }
 
             var sendWhenOnlineAvailable = false
-            if let presence = peerView.peerPresences[peer.id] as? TelegramUserPresence, case .present = presence.status {
+            if let presence = peerView.peerPresences[peer.id] as? TelegramUserPresence, case .present = presence.localPrivacyPresentation.status {
                 sendWhenOnlineAvailable = true
             }
             if peer.id.namespace == Namespaces.Peer.CloudUser && peer.id.id._internalGetInt64Value() == 777000 {

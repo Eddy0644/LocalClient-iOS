@@ -294,6 +294,12 @@ public struct PeerId: Hashable, CustomStringConvertible, Comparable, Codable {
     }
 }
 
+/// Optional immutable, nonserialized scope for presentation policies owned by clients of Postbox.
+/// Implementations must leave encoding and raw model values unchanged.
+public protocol PostboxLocalPresentationContext: AnyObject {
+    func withLocalPresentationContext(accountPeerId: PeerId, peerId: PeerId) -> PostboxCoding
+}
+
 public protocol Peer: AnyObject, PostboxCoding {
     var id: PeerId { get }
     var indexName: PeerIndexNameRepresentation { get }

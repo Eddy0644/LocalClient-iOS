@@ -10483,7 +10483,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         return
                     }
                     var sendWhenOnlineAvailable = false
-                    if peer.id != strongSelf.context.account.peerId, let presence = peerView.peerPresences[peer.id] as? TelegramUserPresence, case let .present(until) = presence.status, until != .max {
+                    if peer.id != strongSelf.context.account.peerId, let presence = peerView.peerPresences[peer.id] as? TelegramUserPresence, case let .present(until) = presence.localPrivacyPresentation.status, until != .max {
                         let currentTime = Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970)
                         let (_, _, _, hours, _) = getDateTimeComponents(timestamp: currentTime)
                         if currentTime > until + 60 * 30 && hours >= 0 && hours <= 8 {
@@ -11065,7 +11065,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 return
             }
             var sendWhenOnlineAvailable = false
-            if let presence = peerView.peerPresences[peer.id] as? TelegramUserPresence, case .present = presence.status {
+            if let presence = peerView.peerPresences[peer.id] as? TelegramUserPresence, case .present = presence.localPrivacyPresentation.status {
                 sendWhenOnlineAvailable = true
             }
             if peer.id.namespace == Namespaces.Peer.CloudUser && peer.id.id._internalGetInt64Value() == 777000 {

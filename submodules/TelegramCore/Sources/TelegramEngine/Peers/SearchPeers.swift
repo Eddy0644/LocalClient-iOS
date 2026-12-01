@@ -72,7 +72,7 @@ public func _internal_searchPeers(accountPeerId: PeerId, postbox: Postbox, netwo
                     var renderedMyPeers: [FoundPeer] = []
                     for result in myResults {
                         let peerId: PeerId = result.peerId
-                        if let peer = parsedPeers.get(peerId) {
+                        if let peer = transaction.getPeer(peerId) {
                             if let group = peer as? TelegramGroup, group.migrationReference != nil {
                                 continue
                             }
@@ -87,7 +87,7 @@ public func _internal_searchPeers(accountPeerId: PeerId, postbox: Postbox, netwo
                     var renderedPeers: [FoundPeer] = []
                     for result in results {
                         let peerId: PeerId = result.peerId
-                        if let peer = parsedPeers.get(peerId) {
+                        if let peer = transaction.getPeer(peerId) {
                             if let group = peer as? TelegramGroup, group.migrationReference != nil {
                                 continue
                             }

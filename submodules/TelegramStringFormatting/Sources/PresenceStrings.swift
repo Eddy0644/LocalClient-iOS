@@ -656,6 +656,7 @@ public func peerStatusExpirationString(statusTimestamp: Int32, relativeTo timest
 }
 
 public func userPresenceStringRefreshTimeout(_ presence: TelegramUserPresence, relativeTo timestamp: Int32) -> Double {
+    let presence = presence.localPrivacyPresentation
     switch presence.status {
     case let .present(statusTimestamp):
         if statusTimestamp >= timestamp {

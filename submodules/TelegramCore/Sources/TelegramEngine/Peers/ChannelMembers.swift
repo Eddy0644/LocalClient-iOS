@@ -109,7 +109,7 @@ func _internal_channelMembers(postbox: Postbox, network: Network, accountPeerId:
                             }
                             
                             for participant in CachedChannelParticipants(apiParticipants: participants).participants {
-                                if let peer = parsedPeers.get(participant.peerId) {
+                                if let peer = transaction.getPeer(participant.peerId) {
                                     var renderedPresences: [PeerId: PeerPresence] = [:]
                                     if let presence = transaction.getPeerPresence(peerId: participant.peerId) {
                                         renderedPresences[participant.peerId] = presence

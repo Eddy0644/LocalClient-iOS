@@ -243,6 +243,15 @@ public extension Peer {
     }
     
     var isPremium: Bool {
+        if let user = self as? TelegramUser, let accountPeerId = user.localPrivacyAccountPeerId,
+           LocalPrivacySettings.shared.current(accountPeerId: accountPeerId).hideOwnPremium {
+            return false
+        }
+        return self.isPremiumForServer
+    }
+
+    /// Actual server entitlement. Use for synchronization and network/business decisions, not UI.
+    var isPremiumForServer: Bool {
         switch self {
         case let user as TelegramUser:
             return user.flags.contains(.isPremium)

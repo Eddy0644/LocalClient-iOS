@@ -158,7 +158,21 @@ public struct PeerVerification: Codable, Equatable {
     }
 }
 
-public final class TelegramUser: Peer, Equatable {
+public final class TelegramUser: Peer, Equatable, PostboxLocalPresentationContext {
+    private(set) var localPrivacyAccountPeerId: PeerId?
+
+    public func withLocalPresentationContext(accountPeerId: PeerId, peerId: PeerId) -> PostboxCoding {
+        // Other people's Premium status is never affected, including another signed-in account.
+        guard self.id == accountPeerId else {
+            // A scoped instance may be passed between accounts without carrying its old policy along.
+            return self.localPrivacyAccountPeerId == nil ? self : self.withUpdatedFlags(self.flags)
+        }
+        if self.localPrivacyAccountPeerId == accountPeerId { return self }
+        let result = self.withUpdatedFlags(self.flags)
+        result.localPrivacyAccountPeerId = accountPeerId
+        return result
+    }
+
     public let id: PeerId
     public let accessHash: TelegramPeerAccessHash?
     public let firstName: String?

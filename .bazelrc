@@ -27,3 +27,6 @@ build:macos --strategy=SwiftCompile=worker
 
 common:macos --features=swift.use_global_module_cache
 common:macos --features=oso_prefix_is_pwd
+
+# Generated only by the unsigned CI build; ordinary developer builds are unchanged.
+try-import %workspace%/build-input/ci.bazelrc

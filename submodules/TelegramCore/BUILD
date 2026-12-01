@@ -73,3 +73,28 @@ ios_unit_test(
         "//visibility:public",
     ],
 )
+
+swift_library(
+    name = "LocalPrivacySettingsTestsLib",
+    testonly = True,
+    srcs = ["Tests/LocalPrivacySettingsTests.swift"],
+    deps = [
+        ":TelegramCore",
+        "//submodules/Postbox:Postbox",
+        "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+    ],
+)
+
+ios_test_runner(
+    name = "LocalPrivacySettingsTestRunner",
+    device_type = "iPhone 17",
+    os_version = "27.0",
+)
+
+ios_unit_test(
+    name = "LocalPrivacySettingsTests",
+    minimum_os_version = "15.0",
+    runner = ":LocalPrivacySettingsTestRunner",
+    deps = [":LocalPrivacySettingsTestsLib"],
+    visibility = ["//visibility:public"],
+)

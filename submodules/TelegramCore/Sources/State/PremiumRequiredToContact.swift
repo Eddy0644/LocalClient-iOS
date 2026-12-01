@@ -56,7 +56,7 @@ internal func _internal_updateIsPremiumRequiredToContact(account: Account, peerI
             }
             if let peer = transaction.getPeer(id), let inputUser = apiInputUser(peer) {
                 // Only a Premium user can gate who may message them.
-                if peer.isPremium, localRequirementToContact(peer: peer, cachedData: transaction.getPeerCachedData(peerId: id)) != nil {
+                if peer.isPremiumForServer, localRequirementToContact(peer: peer, cachedData: transaction.getPeerCachedData(peerId: id)) != nil {
                     inputUsers.append(inputUser)
                     ids.append(id)
                 }

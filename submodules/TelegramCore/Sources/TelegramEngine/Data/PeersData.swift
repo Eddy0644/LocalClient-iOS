@@ -1793,7 +1793,7 @@ public extension TelegramEngine.EngineData.Item {
                     return false
                 }
                 
-                if let peer = basicPeerView.peer, peer.isPremium {
+                if let peer = basicPeerView.peer, peer.isPremiumForServer {
                     return false
                 }
                 

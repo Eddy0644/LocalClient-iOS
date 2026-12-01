@@ -146,8 +146,8 @@ public extension TelegramEngine {
                     keys.insert(key)
                 }
             }
-            return self.postbox.combinedView(keys: Array(keys))
-            |> map { views -> [Any] in
+            return combineLatest(self.postbox.combinedView(keys: Array(keys)), LocalPrivacySettings.shared.signal(accountPeerId: self.accountPeerId))
+            |> map { views, _ -> [Any] in
                 var results: [Any] = []
 
                 for item in items {

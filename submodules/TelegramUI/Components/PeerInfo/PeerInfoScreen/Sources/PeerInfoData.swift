@@ -1283,7 +1283,7 @@ func peerInfoScreenData(
                             let timestamp = CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970
                             let (text, isActivity) = stringAndActivityForUserPresence(strings: strings, dateTimeFormat: dateTimeFormat, presence: EnginePeer.Presence(presence), relativeTo: Int32(timestamp), expanded: true)
                             var isHiddenStatus = false
-                            switch presence.status {
+                            switch presence.localPrivacyPresentation.status {
                             case .recently(let isHidden), .lastWeek(let isHidden), .lastMonth(let isHidden):
                                 isHiddenStatus = isHidden
                             default:

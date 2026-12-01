@@ -115,8 +115,8 @@ private func membersSortedByPresence(_ members: [PeerInfoMember], accountPeerId:
             return false
         }
         
-        let lhsPresence = lhs.presence
-        let rhsPresence = rhs.presence
+        let lhsPresence = lhs.presence?.localPrivacyPresentation
+        let rhsPresence = rhs.presence?.localPrivacyPresentation
         if let lhsPresence = lhsPresence, let rhsPresence = rhsPresence {
             if lhsPresence.status < rhsPresence.status {
                 return false

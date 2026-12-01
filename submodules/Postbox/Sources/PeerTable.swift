@@ -13,6 +13,15 @@ final class PeerTable: Table {
     
     private var cachedPeers: [PeerId: Peer] = [:]
     private var updatedInitialPeers: [PeerId: Peer?] = [:]
+    var localPresentationAccountPeerId: PeerId?
+
+    private func contextualized(_ peer: Peer) -> Peer {
+        if let accountPeerId = self.localPresentationAccountPeerId, let contextual = peer as? PostboxLocalPresentationContext,
+           let result = contextual.withLocalPresentationContext(accountPeerId: accountPeerId, peerId: peer.id) as? Peer {
+            return result
+        }
+        return peer
+    }
     
     init(valueBox: ValueBox, table: ValueBoxTable, useCaches: Bool, reverseAssociatedTable: ReverseAssociatedPeerTable, peerTimeoutPropertiesTable: PeerTimeoutPropertiesTable) {
         self.reverseAssociatedTable = reverseAssociatedTable
@@ -28,7 +37,7 @@ final class PeerTable: Table {
     
     func set(_ peer: Peer) {
         let previous = self.get(peer.id)
-        self.cachedPeers[peer.id] = peer
+        self.cachedPeers[peer.id] = self.contextualized(peer)
         if self.updatedInitialPeers[peer.id] == nil {
             self.updatedInitialPeers[peer.id] = previous
         }
@@ -36,12 +45,17 @@ final class PeerTable: Table {
     
     func get(_ id: PeerId) -> Peer? {
         if let peer = self.cachedPeers[id] {
-            return peer
+            let result = self.contextualized(peer)
+            if result !== peer {
+                self.cachedPeers[id] = result
+            }
+            return result
         }
         if let value = self.valueBox.get(self.table, key: self.key(id)) {
             if let peer = PostboxDecoder(buffer: value).decodeRootObject() as? Peer {
-                self.cachedPeers[id] = peer
-                return peer
+                let result = self.contextualized(peer)
+                self.cachedPeers[id] = result
+                return result
             }
         }
         return nil

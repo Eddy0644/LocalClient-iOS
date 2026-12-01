@@ -595,6 +595,13 @@ public final class Transaction {
         assert(!self.disposed)
         return self.postbox?.peerPresenceTable.get(peerId)
     }
+
+    /// Configure presentation identity on the Postbox queue before exposing an authorized account.
+    public func setLocalPresentationAccountPeerId(_ peerId: PeerId) {
+        assert(!self.disposed)
+        self.postbox?.peerTable.localPresentationAccountPeerId = peerId
+        self.postbox?.peerPresenceTable.localPresentationAccountPeerId = peerId
+    }
     
     public func getContactPeerIds() -> Set<PeerId> {
         assert(!self.disposed)
@@ -2993,7 +3000,7 @@ final class PostboxImpl {
             let currentPeer = self.peerTable.get(peer.id)
             if let updatedPeer = update(currentPeer, peer) {
                 self.peerTable.set(updatedPeer)
-                self.currentUpdatedPeers[updatedPeer.id] = updatedPeer
+                self.currentUpdatedPeers[updatedPeer.id] = self.peerTable.get(updatedPeer.id)
                 var previousIndexNameWasEmpty = true
                 
                 if let currentPeer = currentPeer {
@@ -3143,7 +3150,7 @@ final class PostboxImpl {
             }
             if shouldUpdate {
                 self.peerPresenceTable.set(id: peerId, presence: updated)
-                self.currentUpdatedPeerPresences[peerId] = updated
+                self.currentUpdatedPeerPresences[peerId] = self.peerPresenceTable.get(peerId)
             }
         }
     }
@@ -3153,7 +3160,7 @@ final class PostboxImpl {
             let updated = update(current)
             if !current.isEqual(to: updated) {
                 self.peerPresenceTable.set(id: peerId, presence: updated)
-                self.currentUpdatedPeerPresences[peerId] = updated
+                self.currentUpdatedPeerPresences[peerId] = self.peerPresenceTable.get(peerId)
             }
         }
     }

@@ -377,6 +377,7 @@ public extension EnginePeer.StatusSettings {
 public extension EnginePeer.Presence {
     init(_ presence: PeerPresence) {
         if let presence = presence as? TelegramUserPresence {
+            let presence = presence.localPrivacyPresentation
             let mappedStatus: Status
             switch presence.status {
             case .none:

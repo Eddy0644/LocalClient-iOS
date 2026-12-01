@@ -1,5 +1,13 @@
 # Telegram iOS Source Code Compilation Guide
 
+## This unofficial build
+
+This fork is an unofficial client. Settings → Privacy and Security → 本机隐私 contains local presentation controls for hiding this account's Premium status, hiding the “when?” presence prompt, and showing only approximate presence for selected users. These settings are stored on this device, separately for each account; they do not cancel Premium, alter Telegram's server privacy settings, or synchronize to other devices. Exact presences are grouped into recently (up to 3 days), within a week, within a month, and a long time ago; an online selected user is shown as recently. Other users' Premium status is unchanged. Fully quit and reopen the app after changing these options so already-cached screens are refreshed.
+
+The `Build` GitHub Actions workflow uses the standard public `xcode-27` macOS runner, selects the Xcode version pinned in `versions.json`, runs `LocalPrivacySettingsTests` on the iPhone 17 / iOS 27.0 simulator, and builds a release arm64 **device** IPA. The focused tests cover time-bin boundaries, account isolation, persistence, concurrent/reentrant updates and preserving raw server data. Configure repository secrets `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` with your own application credentials, then run the workflow. Credentials are injected into ignored `build-input/` files, not committed. As with any Telegram client, the resulting binary contains its application API credentials.
+
+Download `LocalClient.ipa`, its SHA-256 file, and build metadata from the workflow artifact. The bundle identifier is `org.eddy0644.localclient`, independent of the official app. The IPA is unsigned: re-sign it with your own certificate/profiles before installing, or use a compatible installation method. Push notifications and Apple-only entitlements require suitable signing and service configuration; this build does not provide Apple's or Telegram's production signing credentials.
+
 We welcome all developers to use our API and source code to create applications on our platform.
 There are several things we require from **all developers** for the moment.
 

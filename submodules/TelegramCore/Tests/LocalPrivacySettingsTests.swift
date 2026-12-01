@@ -16,7 +16,7 @@ final class LocalPrivacySettingsTests: XCTestCase {
         return encoder.makeData()
     }
 
-    private func user(id: PeerId, flags: TelegramUserFlags) -> TelegramUser {
+    private func user(id: PeerId, flags: UserInfoFlags) -> TelegramUser {
         return TelegramUser(id: id, accessHash: nil, firstName: "Account", lastName: nil, username: nil, phone: nil, photo: [], botInfo: nil, restrictionInfo: nil, flags: flags, emojiStatus: nil, usernames: [], storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
     }
 

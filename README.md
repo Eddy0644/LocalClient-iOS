@@ -8,6 +8,8 @@ The `Build` GitHub Actions workflow uses the standard public `xcode-27` macOS ru
 
 Download `LocalClient.ipa`, its SHA-256 file, and build metadata from the workflow artifact. The bundle identifier is `org.eddy0644.localclient`, independent of the official app. The IPA is unsigned: re-sign it with your own certificate/profiles before installing, or use a compatible installation method. Push notifications and Apple-only entitlements require suitable signing and service configuration; this build does not provide Apple's or Telegram's production signing credentials.
 
+Device builds use transient, self-signed adaptations of the official fake provisioning profiles solely to satisfy Bazel's device-bundle inputs. Code signing remains disabled. Packaging removes every placeholder profile and checks that the output contains an arm64 iOS-device executable, no embedded profile and no application signature.
+
 We welcome all developers to use our API and source code to create applications on our platform.
 There are several things we require from **all developers** for the moment.
 

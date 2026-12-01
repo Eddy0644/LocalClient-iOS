@@ -33,7 +33,8 @@ jobs:
           xcodebuild -version
           df -h .
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: repositories
         with:
           path: ~/Library/Caches/telegram-bazel-repository
           key: repositories-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.gitmodules', 'versions.json') }}
@@ -53,7 +54,7 @@ jobs:
             --bazelUserRoot="$RUNNER_TEMP/bazel" \
             test \
             --configurationPath=build-input/ci-configuration.json \
-            --xcodeManagedCodesigning \
+            --codesigningInformationPath=build-input/codesigning \
             --target=//submodules/TelegramCore:LocalPrivacySettingsTests \
             --testFilter=LocalPrivacySettingsTests 2>&1 | tee "$RUNNER_TEMP/build.log"
           # Simulator objects are not reusable by the device build; reclaim only our build outputs.
@@ -67,12 +68,10 @@ jobs:
             --bazelUserRoot="$RUNNER_TEMP/bazel" \
             build \
             --configurationPath=build-input/ci-configuration.json \
-            --xcodeManagedCodesigning \
+            --codesigningInformationPath=build-input/codesigning \
             --configuration=release_arm64 \
             --buildNumber="$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/build.log"
-          mkdir -p build/artifacts
-          cp bazel-bin/Telegram/Telegram.ipa build/artifacts/LocalClient.ipa
-          python3 build-system/ci.py verify build/artifacts/LocalClient.ipa
+          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/LocalClient.ipa
 
       - uses: actions/upload-artifact@v4
         with:
@@ -90,3 +89,10 @@ jobs:
           path: ${{ runner.temp }}/build.log
           if-no-files-found: ignore
           retention-days: 3
+
+      - name: Save dependency downloads
+        if: always() && steps.repositories.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/telegram-bazel-repository
+          key: ${{ steps.repositories.outputs.cache-primary-key }}

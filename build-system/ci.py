@@ -2,17 +2,62 @@
 """Prepare an unsigned, independently identified build and inspect its device IPA."""
 
 import argparse
+from datetime import datetime, timedelta
 import hashlib
 import json
 import os
 from pathlib import Path
 import plistlib
 import re
+import shutil
 import struct
+import subprocess
+import tempfile
 import zipfile
 
 
 BUNDLE_ID = "org.eddy0644.localclient"
+TEAM_ID = "EDDY000001"
+SOURCE_ROOT = Path(__file__).resolve().parents[1]
+
+
+def prepare_profiles(output):
+    # rules_apple requires device profile artifacts even with signing disabled. Reuse the
+    # official fake-profile templates with our identity, never an Apple signing identity.
+    destination = output / "codesigning"
+    (destination / "profiles").mkdir(parents=True, exist_ok=True)
+    (destination / "certs").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory() as temporary:
+        key = Path(temporary) / "key.pem"
+        certificate = Path(temporary) / "certificate.pem"
+        subprocess.run([
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+            "-subj", "/CN=Unsigned Build Placeholder", "-days", "1",
+            "-keyout", str(key), "-out", str(certificate),
+        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        certificate_der = subprocess.check_output([
+            "openssl", "x509", "-in", str(certificate), "-outform", "der",
+        ])
+        templates = SOURCE_ROOT / "build-system/fake-codesigning/profiles"
+        for template in sorted(templates.glob("*.mobileprovision")):
+            data = subprocess.check_output([
+                "openssl", "smime", "-verify", "-noverify", "-inform", "der",
+                "-in", str(template),
+            ], stderr=subprocess.DEVNULL)
+            profile = plistlib.loads(data)
+            original_team = profile["TeamIdentifier"][0]
+            profile["DeveloperCertificates"] = [certificate_der]
+            profile["CreationDate"] = datetime.utcnow()
+            profile["ExpirationDate"] = datetime.utcnow() + timedelta(days=1)
+            profile["Name"] = "Unsigned Build Placeholder"
+            data = plistlib.dumps(profile).replace(
+                b"ph.telegra.Telegraph", BUNDLE_ID.encode()
+            ).replace(original_team.encode(), TEAM_ID.encode())
+            subprocess.run([
+                "openssl", "smime", "-sign", "-nodetach", "-outform", "der",
+                "-signer", str(certificate), "-inkey", str(key),
+                "-out", str(destination / "profiles" / template.name),
+            ], input=data, check=True)
 
 
 def configure():
@@ -29,7 +74,7 @@ def configure():
         "bundle_id": BUNDLE_ID,
         "api_id": api_id,
         "api_hash": api_hash,
-        "team_id": "EDDY000001",
+        "team_id": TEAM_ID,
         "is_internal_build": "false",
         "is_appstore_build": "false",
         "appstore_id": "0",
@@ -41,15 +86,25 @@ def configure():
     configuration_path = output / "ci-configuration.json"
     configuration_path.touch(mode=0o600, exist_ok=True)
     configuration_path.write_text(json.dumps(configuration))
+    prepare_profiles(output)
     cache = Path.home() / "Library/Caches/telegram-bazel-repository"
     cache.mkdir(parents=True, exist_ok=True)
     (output / "ci.bazelrc").write_text(
         "build --jobs=2\n"
         "build --features=disable_legacy_signing\n"
-        "build --//Telegram:disableProvisioningProfiles\n"
         f"common --repository_cache={cache}\n"
     )
     print("Prepared unsigned device configuration")
+
+
+def package(source, destination):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+    # Placeholder profiles are build inputs, not valid signing material for installation.
+    subprocess.run([
+        "zip", "-d", str(destination), "Payload/*/embedded.mobileprovision",
+    ], check=True)
+    verify(destination)
 
 
 def verify(path):
@@ -105,10 +160,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("configure")
+    packaging = commands.add_parser("package")
+    packaging.add_argument("source", type=Path)
+    packaging.add_argument("destination", type=Path)
     verification = commands.add_parser("verify")
     verification.add_argument("ipa", type=Path)
     arguments = parser.parse_args()
     if arguments.command == "configure":
         configure()
+    elif arguments.command == "package":
+        package(arguments.source, arguments.destination)
     else:
         verify(arguments.ipa)

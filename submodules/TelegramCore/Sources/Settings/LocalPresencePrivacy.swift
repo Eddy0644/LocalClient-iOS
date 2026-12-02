@@ -224,7 +224,7 @@ private final class LocalPresencePrivacyMembershipCache {
                           let participants = CachedGroupParticipants(apiParticipants: full.participants) else { return nil }
                     return Set(participants.participants.map(\.peerId))
                 }
-                |> `catch` { _ in .single(nil) }
+                |> `catch` { _ -> Signal<Set<PeerId>?, NoError> in .single(nil) }
                 |> deliverOn(self.queue)).start(next: { members in chat.groupMembers.set(members) }))
             }
             return chat.groupMembers.get() |> map { $0?.contains(target.id) }

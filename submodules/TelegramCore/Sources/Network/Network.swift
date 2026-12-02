@@ -918,31 +918,6 @@ public final class Network: NSObject {
     let mainSession: NetworkEngineSession
     let requestService: NetworkEngineRequestService
     let basePath: String
-    private let ghostModeAccount = Atomic<(PeerId, GhostModeSettings)?>(value: nil)
-    private let ghostModeActivityPipe = ValuePipe<Void>()
-
-    func configureGhostMode(accountPeerId: PeerId, settings: GhostModeSettings = .shared) {
-        let _ = self.ghostModeAccount.swap((accountPeerId, settings))
-    }
-
-    var ghostModePreferences: GhostModePreferences {
-        guard let (id, settings) = self.ghostModeAccount.with({ $0 }) else { return GhostModePreferences() }
-        return settings.current(accountPeerId: id)
-    }
-
-    var ghostModeSettingsSignal: Signal<GhostModePreferences, NoError> {
-        guard let (id, settings) = self.ghostModeAccount.with({ $0 }) else { return .single(GhostModePreferences()) }
-        return settings.signal(accountPeerId: id)
-    }
-
-    var outgoingGhostModeActivity: Signal<Void, NoError> {
-        return self.ghostModeActivityPipe.signal()
-    }
-
-    func notifyGhostModeActivity() {
-        self.ghostModeActivityPipe.putNext(())
-    }
-
     private let mainSessionDelegate: NetworkMainSessionDelegate
     public let telemetry: NetworkTelemetry?
     private let useRequestTimeoutTimers: Bool
@@ -1399,7 +1374,7 @@ public final class Network: NSObject {
     
     func requestWithAdditionalInfo<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), info: NetworkRequestAdditionalInfo, tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil) -> Signal<NetworkRequestResult<T>, MTRpcError> {
         let requestService = self.requestService
-        let signal: Signal<NetworkRequestResult<T>, MTRpcError> = Signal { [requestService] subscriber in
+        return Signal { [requestService] subscriber in
             let request = NetworkEngineRequest(
                 payload: data.1.makeData(),
                 metadata: WrappedRequestMetadata(metadata: WrappedFunctionDescription(data.0), tag: tag),
@@ -1441,12 +1416,11 @@ public final class Network: NSObject {
             
             return requestService.add(request)
         }
-        return self.ghostModeRequest(kind: GhostModeRequestKind(data.0), signal: signal)
     }
     
     func request<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil) -> Signal<T, MTRpcError> {
         let requestService = self.requestService
-        let signal: Signal<T, MTRpcError> = Signal { [requestService] subscriber in
+        return Signal { [requestService] subscriber in
             let request = NetworkEngineRequest(
                 payload: data.1.makeData(),
                 metadata: WrappedRequestMetadata(metadata: WrappedFunctionDescription(data.0), tag: tag),
@@ -1480,7 +1454,6 @@ public final class Network: NSObject {
             
             return requestService.add(request)
         }
-        return self.ghostModeRequest(kind: GhostModeRequestKind(data.0), signal: signal)
     }
     
     func updateNetworkSpeedLimitedEventNotifyInterval(value: Double) {

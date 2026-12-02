@@ -41,7 +41,10 @@ func reactionGeneratedEvent(_ previousReactions: ReactionsMessageAttribute?, _ u
     return nil
 }
 
-func recordPeerActivityTimestamp(peerId: PeerId, timestamp: Int32, into timestamps: inout [PeerId: Int32]) {
+func recordPeerActivityTimestamp(peerId: PeerId, timestamp: Int32, observedAt: Int32, into timestamps: inout [PeerId: Int32]) {
+    // Filter before taking the maximum: a malformed future event must not eclipse a valid
+    // message/read event for the same author in this very batch.
+    guard timestamp > 0, timestamp <= observedAt else { return }
     if let current = timestamps[peerId] {
         if current < timestamp {
             timestamps[peerId] = timestamp
@@ -198,6 +201,7 @@ final class ReplayContext {
     // MARK: - From the prepass
     /// Prepass, then `.ReadOutbox`. Persisted by `finalize` as the peers' last activity.
     var peerActivityTimestamps: [PeerId: Int32]
+    let peerActivityObservationTimestamp: Int32
     /// Prepass. Persisted by `finalize`: where each previous-state hole starts.
     let holesFromPreviousStateMessageIds: [MessageId]
     /// Prepass. Consulted by `.AddMessages`: a thread's unread count moves only above a known read maximum.
@@ -357,6 +361,7 @@ final class ReplayContext {
         self.storyRefreshContext = storyRefreshContext
         self.storyViewRefreshContext = storyViewRefreshContext
         self.peerActivityTimestamps = prepass.peerActivityTimestamps
+        self.peerActivityObservationTimestamp = prepass.peerActivityObservationTimestamp
         self.holesFromPreviousStateMessageIds = prepass.holesFromPreviousStateMessageIds
         self.readInboxCloudMessageIds = prepass.readInboxCloudMessageIds
         self.addedConferenceInvitationMessagesIds = prepass.addedConferenceInvitationMessagesIds
@@ -425,6 +430,10 @@ final class ReplayContext {
                     self.applyReadInbox(messageId)
                 case let .ReadOutbox(messageId, timestamp):
                     self.applyReadOutbox(messageId, timestamp)
+                case let .UpdatePeerActivity(peerId, timestamp):
+                    recordPeerActivityTimestamp(peerId: peerId, timestamp: timestamp, observedAt: peerActivityObservationTimestamp, into: &peerActivityTimestamps)
+                case let .UpdateLocalPresencePrivacy(rules, chatId):
+                    updateLocalPresencePrivacy(transaction: transaction, rules: rules, chatId: chatId)
                 case let .UpdateReadThread(peerId, threadId, readMaxId, isIncoming, mainChannelMessage):
                     self.applyUpdateReadThread(peerId, threadId, readMaxId, isIncoming, mainChannelMessage)
                 case let .ResetReadState(peerId, namespace, maxIncomingReadId, maxOutgoingReadId, maxKnownId, count, markedUnread):

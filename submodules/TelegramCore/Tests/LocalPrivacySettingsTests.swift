@@ -37,16 +37,16 @@ final class LocalPrivacySettingsTests: XCTestCase {
             (Int32.max, .recently(isHidden: false))
         ]
         for (until, expected) in cases {
-            let raw = TelegramUserPresence(status: .present(until: until), lastActivity: now)
+            let raw = TelegramUserPresence(status: .present(until: until), lastActivity: 0)
             let output = localPrivacyPresence(raw, preferences: preferences, peerId: self.peerId, timestamp: now)
             XCTAssertEqual(output.status, expected, "until=\(until)")
             XCTAssertEqual(output.lastActivity, 0)
             XCTAssertEqual(raw.status, .present(until: until))
-            XCTAssertEqual(raw.lastActivity, now)
+            XCTAssertEqual(raw.lastActivity, 0)
         }
     }
 
-    func testApproximateServerBinsArePreservedWithoutOnlineActivityOrPrompt() {
+    func testApproximateServerBinsPreserveStaleActivityWithoutPrompt() {
         let cases: [(UserPresenceStatus, UserPresenceStatus)] = [
             (.recently(isHidden: true), .recently(isHidden: false)),
             (.lastWeek(isHidden: true), .lastWeek(isHidden: false)),
@@ -54,10 +54,10 @@ final class LocalPrivacySettingsTests: XCTestCase {
             (.none, .none)
         ]
         for (input, expected) in cases {
-            let raw = TelegramUserPresence(status: input, lastActivity: 2000000000)
+            let raw = TelegramUserPresence(status: input, lastActivity: 1)
             let output = localPrivacyPresence(raw, preferences: LocalPrivacyPreferences(approximatePeerIds: [self.peerId]), peerId: self.peerId, timestamp: 2000000000)
             XCTAssertEqual(output.status, expected)
-            XCTAssertEqual(output.lastActivity, 0)
+            XCTAssertEqual(output.lastActivity, 1)
             XCTAssertEqual(raw.status, input)
         }
     }
@@ -136,6 +136,7 @@ final class LocalPrivacySettingsTests: XCTestCase {
             $0 = LocalPrivacyPreferences(hideOwnPremium: true, approximatePeerIds: [self.peerId])
         }
         settings.update(accountPeerId: self.otherAccountId) { $0 = LocalPrivacyPreferences(hideOwnPremium: true) }
+        let _ = settings.updatePresencePrivacy(accountPeerId: self.otherAccountId, accountIsPremium: true, sharesPresence: [self.peerId: true])
 
         let user = self.user(id: self.accountId, flags: [.isPremium])
         let own = try XCTUnwrap(user.withLocalPresentationContext(accountPeerId: self.accountId, peerId: user.id) as? TelegramUser)
@@ -149,7 +150,7 @@ final class LocalPrivacySettingsTests: XCTestCase {
         let raw = TelegramUserPresence(status: .present(until: Int32.max), lastActivity: 2000000000)
         let scoped = try XCTUnwrap(raw.withLocalPresentationContext(accountPeerId: self.accountId, peerId: self.peerId) as? TelegramUserPresence)
         let otherScoped = try XCTUnwrap(scoped.withLocalPresentationContext(accountPeerId: self.otherAccountId, peerId: self.peerId) as? TelegramUserPresence)
-        XCTAssertEqual(EnginePeer.Presence(scoped), EnginePeer.Presence(status: .recently(isHidden: false), lastActivity: 0))
+        XCTAssertEqual(EnginePeer.Presence(scoped), EnginePeer.Presence(status: .recently(isHidden: false), lastActivity: raw.lastActivity))
         XCTAssertEqual(EnginePeer.Presence(otherScoped), EnginePeer.Presence(raw))
         XCTAssertEqual(self.encoded(raw), self.encoded(scoped))
         settings.update(accountPeerId: self.accountId) { $0 = LocalPrivacyPreferences() }
@@ -180,5 +181,93 @@ final class LocalPrivacySettingsTests: XCTestCase {
             let item = try XCTUnwrap(EngineChatList.Item(entry, accountPeerId: self.accountId, accountPeer: account, displayAsTopicList: false))
             XCTAssertEqual(item.isPremiumRequiredToMessage, !actualPremium)
         }
+    }
+
+    func testObservedActivityWindowExpiryRenewalAndInvalidTimestamps() {
+        let now: Int32 = 1700000000
+        XCTAssertEqual(userPresenceActivityUntil(lastActivity: now, relativeTo: now), now + 30)
+        XCTAssertEqual(userPresenceActivityUntil(lastActivity: now, relativeTo: now + 30), now + 30)
+        XCTAssertNil(userPresenceActivityUntil(lastActivity: now, relativeTo: now + 31))
+        XCTAssertEqual(userPresenceActivityUntil(lastActivity: now + 20, relativeTo: now + 31), now + 50)
+        XCTAssertNil(userPresenceActivityUntil(lastActivity: 0, relativeTo: 0))
+        XCTAssertNil(userPresenceActivityUntil(lastActivity: now + 1, relativeTo: now))
+        XCTAssertNil(userPresenceActivityUntil(lastActivity: Int32.max, relativeTo: now))
+        XCTAssertNil(userPresenceActivityUntil(lastActivity: Int32.min, relativeTo: now))
+        XCTAssertEqual(userPresenceActivityUntil(lastActivity: Int32.max - 1, relativeTo: Int32.max), Int32.max)
+
+        let preferences = LocalPrivacyPreferences(approximatePeerIds: [self.peerId])
+        for status: UserPresenceStatus in [.present(until: now - 10000), .recently(isHidden: true), .lastWeek(isHidden: true), .lastMonth(isHidden: true), .none] {
+            let raw = TelegramUserPresence(status: status, lastActivity: now)
+            for timestamp in [now, now + 30, now + 31] {
+                let output = localPrivacyPresence(raw, preferences: preferences, peerId: self.peerId, timestamp: timestamp)
+                XCTAssertEqual(output.status, .recently(isHidden: false))
+                XCTAssertEqual(output.lastActivity, now)
+            }
+            XCTAssertEqual(raw.status, status)
+        }
+        let polled = TelegramUserPresence(status: .present(until: Int32.max), lastActivity: 0)
+        let output = localPrivacyPresence(polled, preferences: preferences, peerId: self.peerId, timestamp: now)
+        XCTAssertEqual(output.status, .recently(isHidden: false))
+        XCTAssertNil(userPresenceActivityUntil(lastActivity: output.lastActivity, relativeTo: now))
+        XCTAssertEqual(localPrivacyPresence(polled, preferences: LocalPrivacyPreferences(), peerId: self.peerId, timestamp: now).status, polled.status)
+    }
+
+    func testRealPrivacyContactsExceptionsMembershipAndTargetSubscription() {
+        let id = self.peerId.id._internalGetInt64Value()
+        func target(contact: Bool = false, closeFriend: Bool = false, premium: Bool = false, bot: Bool = false) -> LocalPresencePrivacyTarget {
+            return LocalPresencePrivacyTarget(id: self.peerId, isContact: contact, isCloseFriend: closeFriend, isPremium: premium, isBot: bot)
+        }
+        func allows(_ rules: [LocalPresencePrivacyRule]?, _ target: LocalPresencePrivacyTarget, _ membership: [Int64: Bool] = [:]) -> Bool? {
+            return localPresencePrivacyAllows(rules, target: target, membership: { membership[$0] })
+        }
+        XCTAssertNil(allows(nil, target()))
+        XCTAssertEqual(allows([.allowAll], target()), true)
+        XCTAssertEqual(allows([.contacts(true)], target()), false)
+        XCTAssertEqual(allows([.contacts(true)], target(contact: true)), true)
+        XCTAssertEqual(allows([.users(false, [id]), .allowAll], target(contact: true)), false)
+        XCTAssertEqual(allows([.users(true, [id]), .denyAll], target()), true)
+        XCTAssertEqual(allows([.contacts(false), .allowAll], target(contact: true)), false)
+        XCTAssertEqual(allows([.contacts(false), .allowAll], target()), true)
+        XCTAssertNil(allows([.chatParticipants(false, [7]), .allowAll], target()))
+        XCTAssertEqual(allows([.chatParticipants(false, [7]), .allowAll], target(), [7: true]), false)
+        XCTAssertEqual(allows([.chatParticipants(false, [7]), .allowAll], target(), [7: false]), true)
+        XCTAssertEqual(allows([.chatParticipants(true, [7]), .denyAll], target(), [7: true]), true)
+        XCTAssertEqual(allows([.chatParticipants(true, [7]), .denyAll], target(), [7: false]), false)
+        XCTAssertEqual(allows([.users(true, [id]), .chatParticipants(false, [7]), .allowAll], target(), [7: true]), true)
+        XCTAssertEqual(allows([.premium, .denyAll], target(premium: true)), true)
+        XCTAssertEqual(allows([.premium, .denyAll], target()), false)
+        XCTAssertEqual(allows([.closeFriends, .denyAll], target(contact: true, closeFriend: true)), true)
+        XCTAssertEqual(allows([.closeFriends, .denyAll], target(closeFriend: true)), false)
+        XCTAssertEqual(allows([.bots(true), .denyAll], target(bot: true)), true)
+        XCTAssertEqual(allows([.bots(false), .allowAll], target(bot: true)), false)
+    }
+
+    func testReciprocityIsAccountScopedReversibleAndIndependentOfHideWhen() throws {
+        let suite = "LocalPrivacySettingsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = LocalPrivacySettings(defaults: defaults)
+        let now: Int32 = 1700000000
+        let raw = TelegramUserPresence(status: .present(until: now + 100), lastActivity: now)
+        let bytes = self.encoded(raw)
+        settings.update(accountPeerId: self.accountId) { $0.hideOwnPremium = true }
+        XCTAssertEqual(settings.presentation(raw, accountPeerId: self.accountId, peerId: self.peerId, timestamp: now).status, .recently(isHidden: true))
+        XCTAssertEqual(settings.presentation(raw, accountPeerId: self.otherAccountId, peerId: self.peerId, timestamp: now).status, raw.status)
+        let _ = settings.updatePresencePrivacy(accountPeerId: self.accountId, accountIsPremium: true, sharesPresence: [self.peerId: true])
+        XCTAssertEqual(settings.presentation(raw, accountPeerId: self.accountId, peerId: self.peerId, timestamp: now).status, raw.status)
+        settings.update(accountPeerId: self.otherAccountId) { $0.hideOwnPremium = true }
+        let _ = settings.updatePresencePrivacy(accountPeerId: self.otherAccountId, accountIsPremium: true, sharesPresence: [self.peerId: false])
+        XCTAssertEqual(settings.presentation(raw, accountPeerId: self.otherAccountId, peerId: self.peerId, timestamp: now).status, .recently(isHidden: true))
+        XCTAssertEqual(settings.presentation(raw, accountPeerId: self.accountId, peerId: self.peerId, timestamp: now).status, raw.status)
+        let _ = settings.updatePresencePrivacy(accountPeerId: self.accountId, accountIsPremium: true, sharesPresence: [self.peerId: false])
+        XCTAssertEqual(settings.presentation(raw, accountPeerId: self.accountId, peerId: self.peerId, timestamp: now).lastActivity, now)
+        settings.update(accountPeerId: self.accountId) { $0.hideWhen = true }
+        XCTAssertEqual(settings.presentation(raw, accountPeerId: self.accountId, peerId: self.peerId, timestamp: now).status, .recently(isHidden: false))
+        settings.update(accountPeerId: self.accountId) { $0.hideOwnPremium = false }
+        XCTAssertEqual(settings.presentation(raw, accountPeerId: self.accountId, peerId: self.peerId, timestamp: now).status, raw.status)
+        settings.update(accountPeerId: self.accountId) { $0.hideOwnPremium = true }
+        let _ = settings.updatePresencePrivacy(accountPeerId: self.accountId, accountIsPremium: false, sharesPresence: [:])
+        XCTAssertEqual(settings.presentation(raw, accountPeerId: self.accountId, peerId: self.peerId, timestamp: now).status, raw.status)
+        XCTAssertEqual(self.encoded(raw), bytes)
     }
 }

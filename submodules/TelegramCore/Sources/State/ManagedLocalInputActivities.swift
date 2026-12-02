@@ -78,9 +78,9 @@ private final class ManagedLocalTypingActivitiesContext {
 func managedLocalTypingActivities(activities: Signal<[PeerActivitySpace: [(PeerId, PeerInputActivityRecord)]], NoError>, postbox: Postbox, network: Network, accountPeerId: PeerId) -> Signal<Void, NoError> {
     return Signal { subscriber in
         let context = Atomic(value: ManagedLocalTypingActivitiesContext())
-        let disposable = combineLatest(activities, GhostModeSettings.shared.signal(accountPeerId: accountPeerId)).start(next: { activities, preferences in
+        let disposable = activities.start(next: { activities in
             let (start, dispose) = context.with { context in
-                return context.update(activities: preferences.dontSendTyping ? [:] : activities)
+                return context.update(activities: activities)
             }
             
             for disposable in dispose {

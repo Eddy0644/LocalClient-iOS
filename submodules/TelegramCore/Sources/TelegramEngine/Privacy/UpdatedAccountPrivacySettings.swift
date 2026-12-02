@@ -55,7 +55,13 @@ func _internal_updateGlobalPrivacySettings(account: Account) -> Signal<Never, No
 }
 
 func _internal_requestAccountPrivacySettings(account: Account) -> Signal<AccountPrivacySettings, NoError> {
-    let lastSeenPrivacy = account.network.request(Api.functions.account.getPrivacy(key: .inputPrivacyKeyStatusTimestamp))
+    let lastSeenPrivacy = account.postbox.transaction { transaction in
+        return transaction.getPreferencesEntry(key: PreferencesKeys.localPresencePrivacy)?.get(LocalPresencePrivacyState.self)?.rulesVersion ?? 0
+    }
+    |> mapToSignalPromotingError { version in
+        return account.network.request(Api.functions.account.getPrivacy(key: .inputPrivacyKeyStatusTimestamp))
+        |> map { (version, $0) }
+    }
     let groupPrivacy = account.network.request(Api.functions.account.getPrivacy(key: .inputPrivacyKeyChatInvite))
     let voiceCallPrivacy = account.network.request(Api.functions.account.getPrivacy(key: .inputPrivacyKeyPhoneCall))
     let voiceCallP2P = account.network.request(Api.functions.account.getPrivacy(key: .inputPrivacyKeyPhoneP2P))
@@ -112,7 +118,7 @@ func _internal_requestAccountPrivacySettings(account: Account) -> Signal<Account
         var apiUsers: [Api.User] = []
         var apiChats: [Api.Chat] = []
         
-        switch lastSeenPrivacy {
+        switch lastSeenPrivacy.1 {
             case let .privacyRules(privacyRulesData):
                 let (rules, chats, users) = (privacyRulesData.rules, privacyRulesData.chats, privacyRulesData.users)
                 apiUsers.append(contentsOf: users)
@@ -284,6 +290,10 @@ func _internal_requestAccountPrivacySettings(account: Account) -> Signal<Account
         }
         
         return account.postbox.transaction { transaction -> AccountPrivacySettings in
+            let currentPresencePrivacyVersion = transaction.getPreferencesEntry(key: PreferencesKeys.localPresencePrivacy)?.get(LocalPresencePrivacyState.self)?.rulesVersion ?? 0
+            if currentPresencePrivacyVersion == lastSeenPrivacy.0 {
+                updateLocalPresencePrivacy(transaction: transaction, rules: lastSeenRules.map(LocalPresencePrivacyRule.init), isAuthoritative: false)
+            }
             updatePeersCustom(transaction: transaction, peers: peers.map { $0.peer }, update: { _, updated in
                 return updated
             })
@@ -539,8 +549,9 @@ private func apiUserAndGroupIds(peerIds: [PeerId: SelectivePrivacyPeer]) -> (use
     return (users, groups)
 }
 
-func _internal_updateSelectiveAccountPrivacySettings(account: Account, type: UpdateSelectiveAccountPrivacySettingsType, settings: SelectivePrivacySettings) -> Signal<Void, NoError> {
-    return account.postbox.transaction { transaction -> Signal<Void, NoError> in
+func _internal_updateSelectiveAccountPrivacySettings(accountPeerId: PeerId, postbox: Postbox, network: Network, type: UpdateSelectiveAccountPrivacySettingsType, settings: SelectivePrivacySettings) -> Signal<Void, NoError> {
+    return postbox.transaction { transaction -> Signal<Void, NoError> in
+        let presencePrivacyVersion = transaction.getPreferencesEntry(key: PreferencesKeys.localPresencePrivacy)?.get(LocalPresencePrivacyState.self)?.rulesVersion ?? 0
         var rules: [Api.InputPrivacyRule] = []
         switch settings {
             case let .disableEveryone(enableFor, enableForCloseFriends, enableForPremium, enableForBots):
@@ -600,10 +611,20 @@ func _internal_updateSelectiveAccountPrivacySettings(account: Account, type: Upd
 
                 rules.append(Api.InputPrivacyRule.inputPrivacyValueAllowAll)
         }
-        return account.network.request(Api.functions.account.setPrivacy(key: type.apiKey, rules: rules))
+        return network.request(Api.functions.account.setPrivacy(key: type.apiKey, rules: rules))
         |> retryRequest
-        |> mapToSignal { _ -> Signal<Void, NoError> in
-            return .complete()
+        |> mapToSignal { result -> Signal<Void, NoError> in
+            guard case .presence = type else { return .complete() }
+            return postbox.transaction { transaction in
+                let currentVersion = transaction.getPreferencesEntry(key: PreferencesKeys.localPresencePrivacy)?.get(LocalPresencePrivacyState.self)?.rulesVersion ?? 0
+                guard currentVersion == presencePrivacyVersion else { return }
+                if case let .privacyRules(data) = result {
+                    let peers = AccumulatedPeers(transaction: transaction, chats: data.chats, users: data.users)
+                    updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: peers)
+                    updateLocalPresencePrivacy(transaction: transaction, rules: data.rules.map(LocalPresencePrivacyRule.init))
+                }
+            }
+            |> mapToSignal { _ -> Signal<Void, NoError> in .complete() }
         }
     }
     |> switchToLatest

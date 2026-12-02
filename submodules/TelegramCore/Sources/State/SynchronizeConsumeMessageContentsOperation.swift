@@ -1,7 +1,6 @@
 import Postbox
 
 func addSynchronizeConsumeMessageContentsOperation(transaction: Transaction, messageIds: [MessageId]) {
-    guard !ghostModePreventsReading(transaction: transaction) else { return }
     for (peerId, messageIds) in messagesIdsGroupedByPeerId(Set(messageIds)) {
         let updateLocalIndex: Int32? = nil
         /*transaction.operationLogEnumerateEntries(peerId: peerId, tag: OperationLogTags.SynchronizeConsumeMessageContents, { entry in

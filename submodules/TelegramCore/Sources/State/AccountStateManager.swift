@@ -1166,8 +1166,6 @@ public final class AccountStateManager {
         self.postbox = postbox
         self.network = network
         self.auxiliaryMethods = auxiliaryMethods
-        // Standalone notification/Siri managers also issue requests without an Account.
-        network.configureGhostMode(accountPeerId: accountPeerId)
         
         let messagesRemovedContext = self.messagesRemovedContext
         let storyReactionContext = self.storyReactionContext

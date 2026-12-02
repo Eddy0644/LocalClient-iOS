@@ -17,7 +17,7 @@ extension UpdateInterpreter {
         let (userId, topMsgId, type) = (updateUserTypingData.userId, updateUserTypingData.topMsgId, updateUserTypingData.action)
         let threadId = topMsgId.flatMap { Int64($0) }
 
-        if let date = updatesDate, date + 60 > serverTime {
+        if let date = updatesDate, date <= serverTime, Int64(date) + 60 > Int64(serverTime) {
             var typingDraftData: (randomId: Int64, canStop: Bool, keepOnStop: Bool, text: TypingDraftText)?
 
             if case let .sendMessageTextDraftAction(sendMessageTextDraftActionData) = type {
@@ -38,6 +38,7 @@ extension UpdateInterpreter {
             if case let .sendMessageStopDraftAction(sendMessageStopDraftActionData) = type {
                 updatedState.addPeerLiveTypingDraftStop(peerAndThreadId: PeerAndThreadId(peerId: PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(userId)), threadId: threadId), randomId: sendMessageStopDraftActionData.randomId, timestamp: date)
             } else if let typingDraftData {
+                updatedState.addOperation(.UpdatePeerActivity(PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(userId)), date))
                 switch typingDraftData.text {
                 case let .plain(plain):
                     if case let .textWithEntities(textWithEntitiesData) = plain {
@@ -49,6 +50,9 @@ extension UpdateInterpreter {
                 }
             } else {
                 let activity = PeerInputActivity(apiType: type, peerId: PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(userId)), timestamp: date)
+                if activity != nil {
+                    updatedState.addOperation(.UpdatePeerActivity(PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(userId)), date))
+                }
                 var category: PeerActivitySpace.Category = .global
                 if case .speakingInGroupCall = activity {
                     category = .voiceChat

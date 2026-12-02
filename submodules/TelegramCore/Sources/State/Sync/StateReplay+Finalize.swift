@@ -66,7 +66,7 @@ extension ReplayContext {
     /// ones).
     func applyPeerActivityTimestamps() {
         if !peerActivityTimestamps.isEmpty {
-            updatePeerPresenceLastActivities(transaction: transaction, accountPeerId: accountPeerId, activities: peerActivityTimestamps)
+            updatePeerPresenceLastActivities(transaction: transaction, accountPeerId: accountPeerId, activities: peerActivityTimestamps, observedAt: peerActivityObservationTimestamp)
         }
     }
     

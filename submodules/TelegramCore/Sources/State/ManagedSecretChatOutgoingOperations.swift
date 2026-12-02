@@ -6,11 +6,6 @@ import MtProtoKit
 
 
 func addSecretChatOutgoingOperation(transaction: Transaction, peerId: PeerId, operation: SecretChatOutgoingOperationContents, state: SecretChatState) -> SecretChatState {
-    // Decide before reserving a sequence index or charging key usage. Dropping an
-    // operation after that would leave a hole in the encrypted conversation.
-    if case .readMessagesContent = operation, ghostModePreventsReading(transaction: transaction) {
-        return state
-    }
     var updatedState = state
     switch updatedState.embeddedState {
         case let .sequenceBasedLayer(sequenceState):
@@ -89,25 +84,11 @@ private final class ManagedSecretChatOutgoingOperationsHelper {
     }
 }
 
-func takenImmutableSecretChatOutgoingOperation(postbox: Postbox, peerId: PeerId, tagLocalIndex: Int32) -> Signal<PeerMergedOperationLogEntry?, NoError> {
+private func takenImmutableOperation(postbox: Postbox, peerId: PeerId, tagLocalIndex: Int32) -> Signal<PeerMergedOperationLogEntry?, NoError> {
     return postbox.transaction { transaction -> PeerMergedOperationLogEntry? in
         var result: PeerMergedOperationLogEntry?
-        var removeUnsequencedRead = false
         transaction.operationLogUpdateEntry(peerId: peerId, tag: OperationLogTags.SecretOutgoing, tagLocalIndex: tagLocalIndex, { entry in
             if let entry = entry, let _ = entry.mergedIndex, let operation = entry.contents as? SecretChatOutgoingOperation {
-                if case let .readMessagesContent(layer, randomId, _) = operation.contents, ghostModePreventsReading(transaction: transaction) {
-                    // This read predates the toggle and already owns a sequence slot.
-                    // Persist a real protocol noop in that slot, including for resends;
-                    // never leak the read ids later, and never delete a reserved slot.
-                    guard let sequenceLayer = SecretChatSequenceBasedLayer(rawValue: layer.rawValue) else {
-                        // Layer 8 predates sequence numbers and has no noop action.
-                        removeUnsequencedRead = true
-                        return PeerOperationLogEntryUpdate(mergedIndex: .remove, contents: .none)
-                    }
-                    let updatedContents = SecretChatOutgoingOperation(contents: .noop(layer: sequenceLayer, actionGloballyUniqueId: randomId), mutable: false, delivered: operation.delivered)
-                    result = entry.withUpdatedContents(updatedContents).mergedEntry!
-                    return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .update(updatedContents))
-                }
                 if operation.mutable {
                     let updatedContents = SecretChatOutgoingOperation(contents: operation.contents, mutable: false, delivered: operation.delivered)
                     result = entry.withUpdatedContents(updatedContents).mergedEntry!
@@ -120,9 +101,6 @@ func takenImmutableSecretChatOutgoingOperation(postbox: Postbox, peerId: PeerId,
                 return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .none)
             }
         })
-        if removeUnsequencedRead {
-            let _ = transaction.operationLogRemoveEntry(peerId: peerId, tag: OperationLogTags.SecretOutgoing, tagLocalIndex: tagLocalIndex)
-        }
         return result
     }
 }
@@ -154,7 +132,7 @@ func managedSecretChatOutgoingOperations(auxiliaryMethods: AccountAuxiliaryMetho
             }
             
             for (entry, disposable) in beginOperations {
-                let signal = takenImmutableSecretChatOutgoingOperation(postbox: postbox, peerId: entry.peerId, tagLocalIndex: entry.tagLocalIndex)
+                let signal = takenImmutableOperation(postbox: postbox, peerId: entry.peerId, tagLocalIndex: entry.tagLocalIndex)
                 |> mapToSignal { entry -> Signal<Void, NoError> in
                     if let entry = entry {
                         if let operation = entry.contents as? SecretChatOutgoingOperation {

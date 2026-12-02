@@ -13,6 +13,7 @@ import EncryptionProvider
 struct ReplayPrepass {
     /// The latest message time of each author of an incoming, non-automatic message added at the top of its history.
     let peerActivityTimestamps: [PeerId: Int32]
+    let peerActivityObservationTimestamp: Int32
     /// Where each previous-state hole starts: one above the channel's `synchronizedUntilMessageId` (cloud namespace)
     /// or else above the stored top message, 1 when there is neither. Read after the pre-cached stories are stored.
     let holesFromPreviousStateMessageIds: [MessageId]
@@ -30,6 +31,7 @@ struct ReplayPrepass {
 
     static func prepare(transaction: Transaction, finalState: AccountFinalState) -> ReplayPrepass {
         var peerActivityTimestamps: [PeerId: Int32] = [:]
+        let peerActivityObservationTimestamp = Int32(Date().timeIntervalSince1970)
 
         var holesFromPreviousStateMessageIds: [MessageId] = []
 
@@ -90,7 +92,7 @@ struct ReplayPrepass {
                                         }
                                     }
                                     if !isAutomatic {
-                                        recordPeerActivityTimestamp(peerId: authorId, timestamp: message.timestamp, into: &peerActivityTimestamps)
+                                        recordPeerActivityTimestamp(peerId: authorId, timestamp: message.timestamp, observedAt: peerActivityObservationTimestamp, into: &peerActivityTimestamps)
                                     }
                                 }
 
@@ -135,7 +137,7 @@ struct ReplayPrepass {
 
         let mappedWalletMessageIds = applyWalletTransferMessageIds(transaction: transaction, mappings: finalState.state.updatedOutgoingUniqueMessageIds)
 
-        return ReplayPrepass(peerActivityTimestamps: peerActivityTimestamps, holesFromPreviousStateMessageIds: holesFromPreviousStateMessageIds, readInboxCloudMessageIds: readInboxCloudMessageIds, addedConferenceInvitationMessagesIds: addedConferenceInvitationMessagesIds, wasScheduledMessageIds: wasScheduledMessageIds, addedIncomingMessageIds: addedIncomingMessageIds, mappedWalletMessageIds: mappedWalletMessageIds)
+        return ReplayPrepass(peerActivityTimestamps: peerActivityTimestamps, peerActivityObservationTimestamp: peerActivityObservationTimestamp, holesFromPreviousStateMessageIds: holesFromPreviousStateMessageIds, readInboxCloudMessageIds: readInboxCloudMessageIds, addedConferenceInvitationMessagesIds: addedConferenceInvitationMessagesIds, wasScheduledMessageIds: wasScheduledMessageIds, addedIncomingMessageIds: addedIncomingMessageIds, mappedWalletMessageIds: mappedWalletMessageIds)
     }
 }
 

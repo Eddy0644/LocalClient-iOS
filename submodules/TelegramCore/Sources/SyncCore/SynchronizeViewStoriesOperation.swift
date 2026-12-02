@@ -22,7 +22,6 @@ public final class SynchronizeViewStoriesOperation: PostboxCoding {
 }
 
 func _internal_addSynchronizeViewStoriesOperation(peerId: PeerId, storyId: Int32, transaction: Transaction) {
-    if let state = transaction.getState() as? AuthorizedAccountState, GhostModeSettings.shared.current(accountPeerId: state.peerId).dontReadStories { return }
     let tag: PeerOperationLogTag = OperationLogTags.SynchronizeViewStories
     
     var topOperation: (SynchronizeViewStoriesOperation, Int32)?

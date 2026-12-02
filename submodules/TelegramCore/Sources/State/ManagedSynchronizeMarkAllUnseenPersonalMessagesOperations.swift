@@ -117,7 +117,6 @@ private enum GetUnseenIdsError {
 }
 
 private func synchronizeMarkAllUnseen(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeMarkAllUnseenPersonalMessagesOperation) -> Signal<Void, NoError> {
-    guard !network.ghostModePreferences.dontReadMessages else { return .complete() }
     guard let inputPeer = transaction.getPeer(peerId).flatMap(apiInputPeer) else {
         return .complete()
     }
@@ -178,9 +177,7 @@ private func synchronizeMarkAllUnseen(transaction: Transaction, postbox: Postbox
     let loopOperations: Signal<Void, GetUnseenIdsError> = (
         (
             deferred {
-                // A live policy toggle completes a pending read without a result. Treat
-                // that as the end of pagination, not another restart of the same page.
-                return last(signal: oneOperation(currentMaxId.with { $0 })) |> map { $0 ?? nil }
+                return oneOperation(currentMaxId.with { $0 })
             }
             |> `catch` { error -> Signal<Int32?, GetUnseenIdsError> in
                 return .fail(.error(error))
@@ -213,7 +210,6 @@ private func synchronizeMarkAllUnseen(transaction: Transaction, postbox: Postbox
 }
 
 func markUnseenPersonalMessage(transaction: Transaction, id: MessageId, addSynchronizeAction: Bool) {
-    if addSynchronizeAction && ghostModePreventsReading(transaction: transaction) { return }
     if let message = transaction.getMessage(id) {
         var consume = false
         inner: for attribute in message.attributes {
@@ -310,7 +306,8 @@ private func synchronizeMarkAllUnseenReactions(transaction: Transaction, postbox
         }
     }
     
-    let signal = last(signal: network.request(Api.functions.messages.readReactions(flags: flags, peer: inputPeer, topMsgId: topMsgId, savedPeerId: savedPeerId)))
+    let signal = network.request(Api.functions.messages.readReactions(flags: flags, peer: inputPeer, topMsgId: topMsgId, savedPeerId: savedPeerId))
+    |> map(Optional.init)
     |> `catch` { _ -> Signal<Api.messages.AffectedHistory?, Bool> in
         return .fail(true)
     }
@@ -406,7 +403,8 @@ private func synchronizeMarkAllUnseenPollVotes(transaction: Transaction, postbox
     }
     let _ = savedPeerId
     
-    let signal = last(signal: network.request(Api.functions.messages.readPollVotes(flags: flags, peer: inputPeer, topMsgId: topMsgId)))
+    let signal = network.request(Api.functions.messages.readPollVotes(flags: flags, peer: inputPeer, topMsgId: topMsgId))
+    |> map(Optional.init)
     |> `catch` { _ -> Signal<Api.messages.AffectedHistory?, Bool> in
         return .fail(true)
     }
@@ -433,7 +431,6 @@ private func synchronizeMarkAllUnseenPollVotes(transaction: Transaction, postbox
 }
 
 func markUnseenReactionOrPollVotesMessage(transaction: Transaction, id: MessageId, addSynchronizeAction: Bool) {
-    if addSynchronizeAction && ghostModePreventsReading(transaction: transaction) { return }
     if let message = transaction.getMessage(id) {
         var consume = false
         inner: for attribute in message.attributes {

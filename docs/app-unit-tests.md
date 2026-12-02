@@ -3,20 +3,13 @@
 What each app-side test target pins, and what it shows about running app code in a test process. Run one
 with `Make.py test --target <label>` (root `CLAUDE.md`, "Running tests").
 
-`//submodules/TelegramCore:GhostModeSettingsTests` covers independent ghost preferences, live shared-domain
-invalidation, the real Network request gates and managed read consumers, and presence policy. It runs in
-`//Tests/LocalSettingsHarness:LocalSettingsHarness`, as does the aggregate `TelegramCoreTests` which includes it.
-The CI hostless logic runner disables Darwin notifications: both registration and posting return
-`NOTIFY_STATUS_OPT_DISABLE` (8), even though an independently launched simulator executable receives them normally.
-Use an application host for these IPC tests; do not replace the notification path, skip the test, or increase its timeout.
-The public CI builds the complete hosted test target first, shuts down Bazel without deleting its products, then
-fully boots a dedicated simulator before running tests on that UDID. Simulator cold boot is outside the test timeout;
-compiler workers do not compete with UIKit startup. The job deletes only its own test and recording simulators.
-The settings host registers the production `NavigationBarNode` factory and transition renderer in
-`didFinishLaunchingWithOptions`, before a scene creates any `ItemListController`, just like the main app.
-Its UI tests tap the trailing switch inside the labelled row: `AccessibilityAreaNode` passes ordinary touches
-through, so tapping the row centre does not toggle a switch. They assert non-nil state changes and the enabled count.
-CI retains the simulator's native interaction recording even when the UI test fails, in addition to the page captures.
+`//submodules/TelegramCore:LocalPrivacySettingsTests` covers local presentation policy without altering raw server
+state or actual Premium messaging rights, including activity delivered through the real state-replay/Postbox path.
+`//submodules/TelegramStringFormatting:TelegramStringFormattingTests`, filtered to `PresenceActivityTests`, covers
+the resulting online window and refresh deadlines without constructing app strings.
+`//submodules/SettingsUI:SettingsUITests`, filtered to
+`LocalSettingsStringsTests`, covers the built-in Chinese/English language selection and peer-count forms.
+These targets use the iPhone 17 / iOS 27.0 runner. They do not prove an authenticated Contacts screen or device launch.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

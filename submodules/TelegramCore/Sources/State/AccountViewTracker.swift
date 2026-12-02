@@ -736,9 +736,7 @@ public final class AccountViewTracker {
                             guard let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) else {
                                 return .complete()
                             }
-                            // Keep fresh counts/reply metadata without reporting a view.
-                            let increment: Api.Bool = GhostModeSettings.shared.current(accountPeerId: accountPeerId).dontReadMessages ? .boolFalse : .boolTrue
-                            return account.network.request(Api.functions.messages.getMessagesViews(peer: inputPeer, id: messageIds.map { $0.id }, increment: increment))
+                            return account.network.request(Api.functions.messages.getMessagesViews(peer: inputPeer, id: messageIds.map { $0.id }, increment: .boolTrue))
                             |> map(Optional.init)
                             |> `catch` { _ -> Signal<Api.messages.MessageViews?, NoError> in
                                 return .single(nil)
@@ -1633,7 +1631,6 @@ public final class AccountViewTracker {
                 return
             }
             let _ = (account.postbox.transaction { transaction -> Set<MessageId> in
-                guard !ghostModePreventsReading(transaction: transaction) else { return [] }
                 let ids = Set(transaction.getMessageIndicesWithTag(peerId: peerId, threadId: threadId, namespace: Namespaces.Message.Cloud, tag: .unseenPersonalMessage).map({ $0.id }))
                 
                 for id in ids {
@@ -1670,7 +1667,6 @@ public final class AccountViewTracker {
     
     public func updateMarkMentionsSeenForMessageIds(messageIds: Set<MessageId>) {
         self.queue.async {
-            guard let account = self.account, !GhostModeSettings.shared.current(accountPeerId: account.peerId).dontReadMessages else { return }
             var addedMessageIds: [MessageId] = []
             for messageId in messageIds {
                 if !self.updatedSeenPersonalMessageIds.contains(messageId) {
@@ -1681,7 +1677,6 @@ public final class AccountViewTracker {
             if !addedMessageIds.isEmpty {
                 if let account = self.account {
                     let _ = (account.postbox.transaction { transaction -> Void in
-                        guard !ghostModePreventsReading(transaction: transaction) else { return }
                         for id in addedMessageIds {
                             if let message = transaction.getMessage(id) {
                                 var consume = false
@@ -1719,7 +1714,6 @@ public final class AccountViewTracker {
                 return
             }
             let _ = (account.postbox.transaction { transaction -> Set<MessageId> in
-                guard !ghostModePreventsReading(transaction: transaction) else { return [] }
                 let reactionIds = Set(transaction.getMessageIndicesWithTag(peerId: peerId, threadId: threadId, namespace: Namespaces.Message.Cloud, tag: .unseenReaction).map({ $0.id }))
                 let pollVoteIds = Set(transaction.getMessageIndicesWithTag(peerId: peerId, threadId: threadId, namespace: Namespaces.Message.Cloud, tag: .unseenPollVote).map({ $0.id }))
                 
@@ -1780,7 +1774,6 @@ public final class AccountViewTracker {
             if !addedMessageIds.isEmpty {
                 if let account = self.account {
                     let _ = (account.postbox.transaction { transaction -> Void in
-                        guard !ghostModePreventsReading(transaction: transaction) else { return }
                         for id in addedMessageIds {
                             if let _ = transaction.getMessage(id) {
                                 transaction.updateMessage(id, update: { currentMessage in

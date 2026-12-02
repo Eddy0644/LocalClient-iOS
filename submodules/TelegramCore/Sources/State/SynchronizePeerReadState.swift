@@ -437,7 +437,7 @@ func synchronizePeerReadState(network: Network, postbox: Postbox, stateManager: 
 
     return keepsReadState
     |> mapToSignal { keepsReadState -> Signal<Never, PeerReadStateValidationError> in
-        if !keepsReadState || (push && network.ghostModePreferences.dontReadMessages) {
+        if !keepsReadState {
             return confirmSynchronized(postbox: postbox, peerId: peerId)
             |> ignoreValues
         }
@@ -448,12 +448,7 @@ func synchronizePeerReadState(network: Network, postbox: Postbox, stateManager: 
         }
         if validate {
             signal = signal
-            |> then(deferred {
-                // A toggle can cancel the push above. It has been retired, but validating
-                // its unsent local mark would restart forever against the unread server.
-                if push && network.ghostModePreferences.dontReadMessages { return .complete() }
-                return validatePeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId)
-            })
+            |> then(validatePeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId))
         }
         return signal
     }

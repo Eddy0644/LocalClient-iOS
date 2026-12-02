@@ -2108,7 +2108,6 @@ func _internal_deleteStories(account: Account, peerId: PeerId, ids: [Int32]) -> 
 }
 
 func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPinned: Bool) -> Signal<Never, NoError> {
-    guard !GhostModeSettings.shared.current(accountPeerId: account.peerId).dontReadStories else { return .complete() }
     if asPinned {
         return account.postbox.transaction { transaction -> Api.InputPeer? in
             return transaction.getPeer(peerId).flatMap(apiInputPeer)
@@ -2131,8 +2130,7 @@ func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPi
             |> ignoreValues
         }
     } else {
-        return account.postbox.transaction { transaction -> Bool in
-            guard !GhostModeSettings.shared.current(accountPeerId: account.peerId).dontReadStories else { return false }
+        return account.postbox.transaction { transaction -> Api.InputUser? in
             if let peerStoryState = transaction.getPeerStoryState(peerId: peerId)?.entry.get(Stories.PeerState.self) {
                 transaction.setPeerStoryState(peerId: peerId, state: Stories.PeerState(
                     maxReadId: max(peerStoryState.maxReadId, id)
@@ -2144,10 +2142,9 @@ func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPi
             _internal_addSynchronizeViewStoriesOperation(peerId: peerId, storyId: id, transaction: transaction)
             #endif
             
-            return true
+            return transaction.getPeer(peerId).flatMap(apiInputUser)
         }
-        |> mapToSignal { didMarkSeen -> Signal<Never, NoError> in
-            guard didMarkSeen else { return .complete() }
+        |> mapToSignal { _ -> Signal<Never, NoError> in
             account.stateManager.injectStoryUpdates(updates: [.read(peerId: peerId, maxId: id)])
             
             return .complete()

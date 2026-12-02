@@ -66,7 +66,7 @@ public extension TelegramEngine {
         }
 
         public func updateSelectiveAccountPrivacySettings(type: UpdateSelectiveAccountPrivacySettingsType, settings: SelectivePrivacySettings) -> Signal<Void, NoError> {
-            return _internal_updateSelectiveAccountPrivacySettings(account: self.account, type: type, settings: settings)
+            return _internal_updateSelectiveAccountPrivacySettings(accountPeerId: self.account.peerId, postbox: self.account.postbox, network: self.account.network, type: type, settings: settings)
         }
         
         public func updateCloseFriends(peerIds: [EnginePeer.Id]) -> Signal<Never, UpdateCloseFriendsError> {

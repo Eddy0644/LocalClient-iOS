@@ -197,6 +197,33 @@ struct UpdateInterpreter {
     /// order decides nothing.
     mutating func apply(_ update: Api.Update) {
         switch update {
+        case let .updatePrivacy(data):
+            if case .privacyKeyStatusTimestamp = data.key {
+                updatedState.addOperation(.UpdateLocalPresencePrivacy(rules: data.rules.map(LocalPresencePrivacyRule.init), chatId: nil))
+            }
+        case let .updateChatParticipants(data):
+            switch data.participants {
+            case let .chatParticipants(participants):
+                updatedState.addOperation(.UpdateLocalPresencePrivacy(rules: nil, chatId: participants.chatId))
+            case let .chatParticipantsForbidden(participants):
+                updatedState.addOperation(.UpdateLocalPresencePrivacy(rules: nil, chatId: participants.chatId))
+            }
+        case let .updateChatParticipantAdd(data):
+            updatedState.addOperation(.UpdateLocalPresencePrivacy(rules: nil, chatId: data.chatId))
+        case let .updateChatParticipantDelete(data):
+            updatedState.addOperation(.UpdateLocalPresencePrivacy(rules: nil, chatId: data.chatId))
+        case let .updateChatParticipant(data):
+            updatedState.addOperation(.UpdateLocalPresencePrivacy(rules: nil, chatId: data.chatId))
+        case let .updateChannelParticipant(data):
+            updatedState.addOperation(.UpdateLocalPresencePrivacy(rules: nil, chatId: data.channelId))
+        case let .updateChannel(data):
+            updatedState.addOperation(.UpdateLocalPresencePrivacy(rules: nil, chatId: data.channelId))
+        case let .updateChat(data):
+            updatedState.addOperation(.UpdateLocalPresencePrivacy(rules: nil, chatId: data.chatId))
+        default:
+            break
+        }
+        switch update {
             case let .updateChannelTooLong(updateChannelTooLongData):
                 self.applyChannelTooLong(updateChannelTooLongData)
             case let .updatePinnedForumTopics(updatePinnedForumTopicsData):

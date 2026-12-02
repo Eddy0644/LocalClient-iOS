@@ -931,7 +931,7 @@ func openResolvedUrlImpl(
                     rootController.popToRoot(animated: true)
                     rootController.openContacts()
                     
-                    // Contacts is pushed over Settings: its header is there once the push has landed.
+                    // Wait for the selected Contacts tab before acting on its header.
                     switch section {
                     case .search:
                         (rootController.getContactsController() as? ContactsController)?.performWhenAppeared { controller in

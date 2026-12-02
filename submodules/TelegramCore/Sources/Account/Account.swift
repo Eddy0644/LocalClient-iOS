@@ -1332,7 +1332,6 @@ public class Account {
         self.network = network
         self.networkArguments = networkArguments
         self.peerId = peerId
-        network.configureGhostMode(accountPeerId: peerId)
 
         let _ = postbox.transaction { transaction in
             transaction.setLocalPresentationAccountPeerId(peerId)
@@ -1361,6 +1360,10 @@ public class Account {
         self.mediaReferenceRevalidationContext = MediaReferenceRevalidationContext()
         
         self.stateManager = AccountStateManager(accountPeerId: self.peerId, accountManager: accountManager, postbox: self.postbox, network: self.network, callSessionManager: self.callSessionManager, shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), peerInputActivityManager: self.peerInputActivityManager, auxiliaryMethods: auxiliaryMethods, ignoresShortSentMessages: supplementary)
+
+        if !supplementary {
+            self.managedOperationsDisposable.add(managedLocalPresencePrivacy(accountPeerId: peerId, postbox: postbox, network: network, stateManager: self.stateManager, foreground: self.shouldKeepOnlinePresence.get()).start())
+        }
         
         self.viewTracker = AccountViewTracker(account: self)
         self.viewTracker.resetPeerHoleManagement = { [weak self] peerId in
@@ -1380,7 +1383,7 @@ public class Account {
         
         self.contactSyncManager = ContactSyncManager(postbox: postbox, network: network, accountPeerId: peerId, stateManager: self.stateManager)
         self.localInputActivityManager = PeerInputActivityManager()
-        self.accountPresenceManager = AccountPresenceManager(accountPeerId: peerId, postbox: postbox, shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), network: network)
+        self.accountPresenceManager = AccountPresenceManager(shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), network: network)
         #if os(iOS)
         // iOS only for now: the Rust engine is the macOS default, and its online keepalive cadence
         // (pings every 1-2 s while the account is in front) has not been measured there.

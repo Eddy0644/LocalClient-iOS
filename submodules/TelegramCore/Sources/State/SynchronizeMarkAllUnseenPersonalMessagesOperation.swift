@@ -3,7 +3,6 @@ import Postbox
 import SwiftSignalKit
 
 func addSynchronizeMarkAllUnseenPersonalMessagesOperation(transaction: Transaction, peerId: PeerId, maxId: MessageId.Id) {
-    guard !ghostModePreventsReading(transaction: transaction) else { return }
     let tag: PeerOperationLogTag = OperationLogTags.SynchronizeMarkAllUnseenPersonalMessages
     
     var topLocalIndex: Int32?
@@ -27,7 +26,6 @@ func addSynchronizeMarkAllUnseenPersonalMessagesOperation(transaction: Transacti
 }
 
 func addSynchronizeMarkAllUnseenReactionsOperation(transaction: Transaction, peerId: PeerId, maxId: MessageId.Id, threadId: Int64?) {
-    guard !ghostModePreventsReading(transaction: transaction) else { return }
     let tag: PeerOperationLogTag = OperationLogTags.SynchronizeMarkAllUnseenReactions
     var topLocalIndex: Int32?
     var currentMaxId: MessageId.Id?
@@ -50,7 +48,6 @@ func addSynchronizeMarkAllUnseenReactionsOperation(transaction: Transaction, pee
 }
 
 func addSynchronizeMarkAllUnseenPollVotesOperation(transaction: Transaction, peerId: PeerId, maxId: MessageId.Id, threadId: Int64?) {
-    guard !ghostModePreventsReading(transaction: transaction) else { return }
     let tag: PeerOperationLogTag = OperationLogTags.SynchronizeMarkAllUnseenPollVotes
     var topLocalIndex: Int32?
     var currentMaxId: MessageId.Id?

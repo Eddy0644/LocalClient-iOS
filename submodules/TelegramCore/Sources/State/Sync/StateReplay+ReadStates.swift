@@ -15,7 +15,7 @@ extension ReplayContext {
     func applyReadOutbox(_ messageId: MessageId, _ timestamp: Int32?) {
         transaction.applyOutgoingReadMaxId(messageId)
         if messageId.peerId != accountPeerId, messageId.peerId.namespace == Namespaces.Peer.CloudUser, let timestamp = timestamp {
-            recordPeerActivityTimestamp(peerId: messageId.peerId, timestamp: timestamp, into: &peerActivityTimestamps)
+            recordPeerActivityTimestamp(peerId: messageId.peerId, timestamp: timestamp, observedAt: peerActivityObservationTimestamp, into: &peerActivityTimestamps)
         }
     }
     

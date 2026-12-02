@@ -602,6 +602,13 @@ public final class Transaction {
         self.postbox?.peerTable.localPresentationAccountPeerId = peerId
         self.postbox?.peerPresenceTable.localPresentationAccountPeerId = peerId
     }
+
+    /// Re-publish UI models after an account-local presentation policy changes, without writing
+    /// peers or presences back to their tables (and without changing their serialized bytes).
+    public func invalidateLocalPeerPresentation(peerIds: Set<PeerId>, accountPeerId: PeerId? = nil) {
+        assert(!self.disposed)
+        self.postbox?.invalidateLocalPeerPresentation(peerIds: peerIds, accountPeerId: accountPeerId)
+    }
     
     public func getContactPeerIds() -> Set<PeerId> {
         assert(!self.disposed)
@@ -3162,6 +3169,17 @@ final class PostboxImpl {
                 self.peerPresenceTable.set(id: peerId, presence: updated)
                 self.currentUpdatedPeerPresences[peerId] = self.peerPresenceTable.get(peerId)
             }
+        }
+    }
+
+    fileprivate func invalidateLocalPeerPresentation(peerIds: Set<PeerId>, accountPeerId: PeerId?) {
+        for peerId in peerIds {
+            if let presence = self.peerPresenceTable.get(peerId) {
+                self.currentUpdatedPeerPresences[peerId] = presence
+            }
+        }
+        if let accountPeerId, let peer = self.peerTable.get(accountPeerId) {
+            self.currentUpdatedPeers[accountPeerId] = peer
         }
     }
     

@@ -514,14 +514,15 @@ func updatePeerPresencesClean(transaction: Transaction, accountPeerId: PeerId, p
     })
 }
 
-func updatePeerPresenceLastActivities(transaction: Transaction, accountPeerId: PeerId, activities: [PeerId: Int32]) {
+func updatePeerPresenceLastActivities(transaction: Transaction, accountPeerId: PeerId, activities: [PeerId: Int32], observedAt now: Int32) {
     var activities = activities
     if activities[accountPeerId] != nil {
         activities.removeValue(forKey: accountPeerId)
     }
     for (peerId, timestamp) in activities {
+        guard timestamp > 0, timestamp <= now else { continue }
         transaction.updatePeerPresenceInternal(peerId: peerId, update: { previous in
-            if let previous = previous as? TelegramUserPresence, previous.lastActivity < timestamp {
+            if let previous = previous as? TelegramUserPresence, previous.lastActivity < timestamp || previous.lastActivity > now {
                 var updatedStatus = previous.status
                 switch updatedStatus {
                     case let .present(until):

@@ -24,6 +24,13 @@ public final class LocalPrivacySettings {
         let promise: ValuePromise<LocalPrivacyPreferences>
         var pendingValue: LocalPrivacyPreferences?
         var isEmitting = false
+        var presencePeerIds = Set<EnginePeer.Id>()
+        let presencePeers = ValuePromise<Set<EnginePeer.Id>>([], ignoreRepeated: true)
+        var pendingPresencePeers: Set<EnginePeer.Id>?
+        var isEmittingPresencePeers = false
+        var sharesPresence: [EnginePeer.Id: Bool] = [:]
+        var accountIsPremium: Bool?
+        var presentationRevision: Int64 = 0
 
         init(_ value: LocalPrivacyPreferences) {
             self.value = value
@@ -80,6 +87,7 @@ public final class LocalPrivacySettings {
             return
         }
         entry.value = value
+        entry.presentationRevision &+= 1
         self.defaults.set([
             "hideOwnPremium": value.hideOwnPremium,
             "hideWhen": value.hideWhen,
@@ -105,6 +113,7 @@ public final class LocalPrivacySettings {
             entry.pendingValue = nil
             self.lock.unlock()
             entry.promise.set(next)
+            if next.hideOwnPremium { self.publishPresencePeers(entry) }
         }
     }
 
@@ -112,6 +121,75 @@ public final class LocalPrivacySettings {
         self.lock.lock()
         defer { self.lock.unlock() }
         return self.entry(accountPeerId).promise.get()
+    }
+
+    func presencePeerIds(accountPeerId: EnginePeer.Id) -> Signal<Set<EnginePeer.Id>, NoError> {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.entry(accountPeerId).presencePeers.get()
+    }
+
+    func observedPresencePeerIds(accountPeerId: EnginePeer.Id) -> Set<EnginePeer.Id> {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.entry(accountPeerId).presencePeerIds
+    }
+
+    private func publishPresencePeers(_ entry: Entry) {
+        self.lock.lock()
+        entry.pendingPresencePeers = entry.presencePeerIds
+        guard !entry.isEmittingPresencePeers else {
+            self.lock.unlock()
+            return
+        }
+        entry.isEmittingPresencePeers = true
+        self.lock.unlock()
+        while true {
+            self.lock.lock()
+            guard let peers = entry.pendingPresencePeers else {
+                entry.isEmittingPresencePeers = false
+                self.lock.unlock()
+                break
+            }
+            entry.pendingPresencePeers = nil
+            self.lock.unlock()
+            entry.presencePeers.set(peers)
+        }
+    }
+
+    func updatePresencePrivacy(accountPeerId: EnginePeer.Id, accountIsPremium: Bool?, sharesPresence: [EnginePeer.Id: Bool]) -> Set<EnginePeer.Id> {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let entry = self.entry(accountPeerId)
+        let changed = entry.presencePeerIds.filter {
+            (entry.accountIsPremium == false || entry.sharesPresence[$0] == true) != (accountIsPremium == false || sharesPresence[$0] == true)
+        }
+        entry.accountIsPremium = accountIsPremium
+        entry.sharesPresence = sharesPresence
+        if !changed.isEmpty { entry.presentationRevision &+= 1 }
+        return Set(changed)
+    }
+
+    func presentationRevision(accountPeerId: EnginePeer.Id) -> Int64 {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.entry(accountPeerId).presentationRevision
+    }
+
+    func presentation(_ presence: TelegramUserPresence, accountPeerId: EnginePeer.Id, peerId: EnginePeer.Id, timestamp: Int32) -> LocalPrivacyPresence {
+        self.lock.lock()
+        let entry = self.entry(accountPeerId)
+        let preferences = entry.value
+        var emitPeers = false
+        if peerId != accountPeerId, peerId.namespace == Namespaces.Peer.CloudUser, entry.presencePeerIds.insert(peerId).inserted {
+            emitPeers = preferences.hideOwnPremium
+        }
+        // Until real account privacy and any required membership are known, do not briefly expose
+        // Premium-only precise timestamps on a cold launch. Allowed peers resolve independently.
+        let reciprocal = preferences.hideOwnPremium && peerId != accountPeerId && entry.accountIsPremium != false && entry.sharesPresence[peerId] != true
+        self.lock.unlock()
+        if emitPeers { self.publishPresencePeers(entry) }
+        return localPrivacyPresence(presence, preferences: preferences, peerId: peerId, timestamp: timestamp, reciprocal: reciprocal)
     }
 }
 
@@ -121,33 +199,52 @@ public struct LocalPrivacyPresence: Equatable {
     public let lastActivity: Int32
 }
 
-func localPrivacyPresence(_ presence: TelegramUserPresence, preferences: LocalPrivacyPreferences, peerId: EnginePeer.Id, timestamp: Int32) -> LocalPrivacyPresence {
-    let approximate = preferences.approximatePeerIds.contains(peerId)
+/// Only a dated, observed activity can open the native 30-second online window. A server
+/// `.present(until:)` expiry is not an activity, nor is reading a cached profile/presence.
+public func userPresenceActivityUntil(lastActivity: Int32, relativeTo timestamp: Int32) -> Int32? {
+    let age = Int64(timestamp) - Int64(lastActivity)
+    guard lastActivity > 0, age >= 0, age <= 30 else {
+        return nil
+    }
+    return Int32(clamping: Int64(lastActivity) + 30)
+}
+
+func localPrivacyPresence(_ presence: TelegramUserPresence, preferences: LocalPrivacyPreferences, peerId: EnginePeer.Id, timestamp: Int32, reciprocal: Bool = false) -> LocalPrivacyPresence {
+    let selected = preferences.approximatePeerIds.contains(peerId)
+    let approximate = selected || reciprocal
+    let suppressHidden = selected || preferences.hideWhen
     guard approximate || preferences.hideWhen else {
         return LocalPrivacyPresence(status: presence.status, lastActivity: presence.lastActivity)
     }
-    let status: UserPresenceStatus
+    var status: UserPresenceStatus
     switch presence.status {
     case let .present(until) where approximate:
-        let age = max(Int64(0), Int64(timestamp) - Int64(until))
-        if age <= 3 * 24 * 60 * 60 {
-            status = .recently(isHidden: false)
-        } else if age <= 7 * 24 * 60 * 60 {
-            status = .lastWeek(isHidden: false)
-        } else if age <= 30 * 24 * 60 * 60 {
-            status = .lastMonth(isHidden: false)
-        } else {
-            status = .none
-        }
-    case .recently:
-        status = .recently(isHidden: false)
-    case .lastWeek:
-        status = .lastWeek(isHidden: false)
-    case .lastMonth:
-        status = .lastMonth(isHidden: false)
+        status = localApproximatePresenceStatus(since: until, timestamp: timestamp, isHidden: reciprocal && !suppressHidden)
+    case let .recently(isHidden):
+        status = .recently(isHidden: isHidden && !suppressHidden)
+    case let .lastWeek(isHidden):
+        status = .lastWeek(isHidden: isHidden && !suppressHidden)
+    case let .lastMonth(isHidden):
+        status = .lastMonth(isHidden: isHidden && !suppressHidden)
     default:
         status = presence.status
     }
-    let lastActivity = approximate ? 0 : presence.lastActivity
-    return LocalPrivacyPresence(status: status, lastActivity: lastActivity)
+    if approximate, presence.lastActivity > 0, presence.lastActivity <= timestamp {
+        let activityStatus = localApproximatePresenceStatus(since: presence.lastActivity, timestamp: timestamp, isHidden: reciprocal && !suppressHidden)
+        if activityStatus > status { status = activityStatus }
+    }
+    return LocalPrivacyPresence(status: status, lastActivity: presence.lastActivity)
+}
+
+private func localApproximatePresenceStatus(since activity: Int32, timestamp: Int32, isHidden: Bool) -> UserPresenceStatus {
+    let age = max(Int64(0), Int64(timestamp) - Int64(activity))
+    if age <= 3 * 24 * 60 * 60 {
+        return .recently(isHidden: isHidden)
+    } else if age <= 7 * 24 * 60 * 60 {
+        return .lastWeek(isHidden: isHidden)
+    } else if age <= 30 * 24 * 60 * 60 {
+        return .lastMonth(isHidden: isHidden)
+    } else {
+        return .none
+    }
 }

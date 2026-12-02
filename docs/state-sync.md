@@ -85,28 +85,6 @@ are the audit's.
 - The truth server (`TruthServer/`, below): `TruthRequest`, `TruthWorld`, `TruthAnswers`, `TruthSession`; tested by
   `TruthRequestTests`, `TruthWorldTests`; sessions in `TruthSessionTests`.
 
-## Device-local outgoing ghost policy
-
-`Sources/Settings/GhostModeSettings.swift` stores independent account-keyed options in the app's shared App Group,
-with dispatch-delivered Darwin invalidation for extensions, independent of the main run loop. `Network` installs
-the policy before authorized managed work.
-The policy suppresses selected outgoing receipts/presence/typing requests by completing without a server result;
-it never fabricates acknowledgements, pts or updates. Incoming pushes, difference polling and history loading are
-unchanged. This deliberate user-requested suppression is not a terminal error or abandonment of ordinary sync.
-
-Interactive read origins leave authoritative Postbox read watermarks and content-read state untouched while
-message ghost reading is enabled. No hidden read watermark is accumulated for a later flush; unread badges can
-remain until a fresh normal read. Already-pending operations must retire on a no-result completion without
-restarting pagination forever. Secret-chat read-content operations are blocked before reserving sequence/key
-usage; a previously reserved operation uses the protocol's real no-op service action, preserving the sequence
-and actual send acknowledgement without transmitting read IDs.
-
-`ManagedAccountPresence` keeps foreground heartbeats separate from the optional three-second offline request.
-Enabling hidden online immediately requests offline and cancels online heartbeats; disabling restores normal
-foreground behavior. Auto-offline reacts to real outgoing online-inducing activity and raw own-peer presence,
-not the local approximate-presence projection, and repeated activity does not postpone its first deadline.
-Focused regressions are in `Tests/GhostMode*.swift`, target `//submodules/TelegramCore:GhostModeSettingsTests`.
-
 ## Ingress and the operation queue
 
 ### The shell
@@ -246,8 +224,10 @@ calls `cycleEnded` -> `channelResetsEnded`, which calls `finishPollCycle` again 
 there, once per ended cycle. `isUpdating`'s consumers: `AccountTaskManager` starts the managed tasks at the first false;
 `ContactSyncManager` (`.waitForUpdatedState`) and `ManagedSynchronizeInstalledStickerPacksOperations.swift` wait for
 false; `Account`'s `networkStateSignal` reports `.updating` instead of `.online` while it is true.
-`significantStateUpdateCompleted`'s only consumer is `ContactSyncManager`, which refreshes contact presences on it at
-most every 2 minutes. The harness pins boundaries through `isUpdating.values`: `[true, false]` for a launch with slices
+`ContactSyncManager` consumes `significantStateUpdateCompleted` to refresh contact presences at most every 2 minutes.
+The account-scoped `managedLocalPresencePrivacy` also refreshes the real last-seen privacy rules after a completed
+cycle while the account is foregrounded and local Premium hiding is enabled. It never changes server privacy.
+The harness pins boundaries through `isUpdating.values`: `[true, false]` for a launch with slices
 or a reset, `[true, false, true, false]` for a push followed by a forced or gap-wait poll, `[true]` while a channel
 reset is pending.
 
@@ -305,7 +285,21 @@ APIs, `submodules/TelegramApi/CLAUDE.md`, "Parked APIs"). Typing is kept only wh
 through `.EditForumTopic`, which the replay applies as it applies a `messageActionTopicEdit` service message
 (`applyEditForumTopic`, `EditForumTopicTests`); a topic with no stored info keeps none.
 
-The result is an `AccountMutableState`: an ordered `operations` log of `AccountStateMutationOperation` (89 cases) plus
+Local presence adds two content operations, neither of which advances account/channel state. Dated private typing
+records `.UpdatePeerActivity` only for an actual activity, not cancellation, undated/stale batches or future dates.
+Replay collects it with incoming-message authors and dated private outbox reads, then applies the latest genuine
+activity per peer in `applyPeerActivityTimestamps`. Profile reads, fetched history and polled online expiry do not
+create activity. The presentation layer preserves that timestamp for the native approximately 30-second online
+window, without storing an approximated presence back into Postbox.
+
+`.UpdateLocalPresencePrivacy` stores ordered server status-privacy rules from `updatePrivacy`; membership-changing
+updates invalidate their group-membership evaluation. Both operations end pending message batches like other
+content operations. The authorized-account service observes the persisted rules, contacts and relevant peers even
+when no settings screen is open. It invalidates UI views without rewriting raw presence/subscription data; unknown
+privacy or inaccessible membership does not reveal Premium-only exact timestamps. `LocalPresenceReplayTests` in the
+focused `LocalPrivacySettingsTests` target exercises this path with the real interpreter, replayer and Postbox.
+
+The result is an `AccountMutableState`: an ordered `operations` log of `AccountStateMutationOperation` plus
 side tables (`peers`, `channelStates`, `storedMessages`, `namespacesWithHolesFromPreviousState`, `displayAlerts`,
 `preCachedResources`, ...). Every helper that records an operation goes through `addOperation`, whose switch (no
 default) updates the derived tables first (`mergeChats` also writes `apiChats` itself); eight helpers write their side

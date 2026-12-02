@@ -82,23 +82,28 @@ public enum UserPresenceStatus: Comparable, PostboxCoding {
 }
 
 public final class TelegramUserPresence: PeerPresence, Equatable, PostboxLocalPresentationContext {
-    private var localPrivacyContext: (accountPeerId: PeerId, peerId: PeerId)?
+    private var localPrivacyContext: (accountPeerId: PeerId, peerId: PeerId, revision: Int64)?
 
     public func withLocalPresentationContext(accountPeerId: PeerId, peerId: PeerId) -> PostboxCoding {
-        if let context = self.localPrivacyContext, context.accountPeerId == accountPeerId, context.peerId == peerId {
+        let revision = LocalPrivacySettings.shared.presentationRevision(accountPeerId: accountPeerId)
+        if let context = self.localPrivacyContext, context.accountPeerId == accountPeerId, context.peerId == peerId, context.revision == revision {
             return self
         }
         let result = TelegramUserPresence(status: self.status, lastActivity: self.lastActivity)
-        result.localPrivacyContext = (accountPeerId, peerId)
+        result.localPrivacyContext = (accountPeerId, peerId, revision)
         return result
     }
 
     /// UI-only view. Raw status, activity and serialization remain available to synchronization code.
     public var localPrivacyPresentation: LocalPrivacyPresence {
+        return self.localPrivacyPresentation(relativeTo: Int32(Date().timeIntervalSince1970))
+    }
+
+    public func localPrivacyPresentation(relativeTo timestamp: Int32) -> LocalPrivacyPresence {
         guard let context = self.localPrivacyContext else {
             return LocalPrivacyPresence(status: self.status, lastActivity: self.lastActivity)
         }
-        return localPrivacyPresence(self, preferences: LocalPrivacySettings.shared.current(accountPeerId: context.accountPeerId), peerId: context.peerId, timestamp: Int32(Date().timeIntervalSince1970))
+        return LocalPrivacySettings.shared.presentation(self, accountPeerId: context.accountPeerId, peerId: context.peerId, timestamp: timestamp)
     }
 
     public let status: UserPresenceStatus
@@ -125,6 +130,10 @@ public final class TelegramUserPresence: PeerPresence, Equatable, PostboxLocalPr
     
     public func isEqual(to: PeerPresence) -> Bool {
         if let to = to as? TelegramUserPresence {
+            if let lhs = self.localPrivacyContext, let rhs = to.localPrivacyContext,
+               lhs.accountPeerId == rhs.accountPeerId, lhs.peerId == rhs.peerId, lhs.revision != rhs.revision {
+                return false
+            }
             return self == to
         } else {
             return false

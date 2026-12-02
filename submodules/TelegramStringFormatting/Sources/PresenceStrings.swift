@@ -354,8 +354,7 @@ public func relativeUserPresenceStatus(_ presence: EnginePeer.Presence, relative
             return .lastSeen(at: statusTimestamp)
         }
     case .recently:
-        let activeUntil = presence.lastActivity + 30
-        if activeUntil >= timestamp {
+        if let activeUntil = userPresenceActivityUntil(lastActivity: presence.lastActivity, relativeTo: timestamp) {
             return .online(at: activeUntil)
         } else {
             return .recently
@@ -616,8 +615,7 @@ public func stringAndActivityForUserPresence(strings: PresentationStrings, dateT
             }
         }
     case .recently:
-        let activeUntil = presence.lastActivity + 30
-        if activeUntil >= timestamp {
+        if userPresenceActivityUntil(lastActivity: presence.lastActivity, relativeTo: timestamp) != nil {
             return (strings.Presence_online, true)
         } else {
             return (strings.LastSeen_Lately, false)
@@ -656,13 +654,13 @@ public func peerStatusExpirationString(statusTimestamp: Int32, relativeTo timest
 }
 
 public func userPresenceStringRefreshTimeout(_ presence: TelegramUserPresence, relativeTo timestamp: Int32) -> Double {
-    let presence = presence.localPrivacyPresentation
+    let presence = presence.localPrivacyPresentation(relativeTo: timestamp)
     switch presence.status {
     case let .present(statusTimestamp):
         if statusTimestamp >= timestamp {
-            return Double(statusTimestamp - timestamp)
+            return Double(Int64(statusTimestamp) - Int64(timestamp) + 1)
         } else {
-            let difference = timestamp - statusTimestamp
+            let difference = Int64(timestamp) - Int64(statusTimestamp)
             if difference < 30 {
                 return Double((30 - difference) + 1)
             } else if difference < 60 * 60 {
@@ -672,9 +670,8 @@ public func userPresenceStringRefreshTimeout(_ presence: TelegramUserPresence, r
             }
         }
     case .recently:
-        let activeUntil = presence.lastActivity + 30
-        if activeUntil >= timestamp {
-            return Double(activeUntil - timestamp + 1)
+        if let activeUntil = userPresenceActivityUntil(lastActivity: presence.lastActivity, relativeTo: timestamp) {
+            return Double(Int64(activeUntil) - Int64(timestamp) + 1)
         } else {
             return Double.infinity
         }

@@ -953,10 +953,6 @@ func infoItems(
         }
     }
     
-    if isMyProfile {
-        items[.peerSettings]!.append(ghostModeSettingsItem(context: context, presentationData: presentationData, interaction: interaction, id: "ghostMode"))
-    }
-
     var result: [(AnyHashable, [PeerInfoScreenItem])] = []
     for section in InfoSection.allCases {
         if let sectionItems = items[section], !sectionItems.isEmpty {

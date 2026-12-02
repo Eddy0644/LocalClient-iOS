@@ -13,15 +13,6 @@ import DeviceAccess
 import TelegramStringFormatting
 import PeerNameColorItem
 import WalletContext
-import SettingsUI
-
-func ghostModeSettingsItem(context: AccountContext, presentationData: PresentationData, interaction: PeerInfoInteraction, id: AnyHashable) -> PeerInfoScreenDisclosureItem {
-    let strings = LocalSettingsStrings(strings: presentationData.strings)
-    let preferences = GhostModeSettings.shared.current(accountPeerId: context.account.peerId)
-    return PeerInfoScreenDisclosureItem(id: id, label: .text(strings.enabledCount(preferences.enabledCount)), text: strings[.ghostTitle], icon: PresentationResourcesSettings.security, action: {
-        interaction.openSettings(.ghostMode)
-    })
-}
 
 enum SettingsSection: Int, CaseIterable {
     case edit
@@ -237,11 +228,6 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 2, text: presentationData.strings.CallSettings_RecentCalls, icon: PresentationResourcesSettings.recentCalls, action: {
         interaction.openSettings(.recentCalls)
     }))
-    // Contacts live here rather than in the tab bar, which News took; so does its tab's "!" for contacts access.
-    let contactsWarning = data.globalSettings?.contactsWarning ?? false
-    items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 21, label: contactsWarning ? .badge("!", presentationData.theme.list.itemDestructiveColor) : .none, text: presentationData.strings.Contacts_Title, icon: PresentationResourcesSettings.contacts, action: {
-        interaction.openSettings(.contacts)
-    }))
     
     let devicesLabel: String
     if let settings = data.globalSettings, let otherSessionsCount = settings.otherSessionsCount {
@@ -273,7 +259,6 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 1, text: presentationData.strings.Settings_PrivacySettings, icon: PresentationResourcesSettings.security, action: {
         interaction.openSettings(.privacyAndSecurity)
     }))
-    items[.advanced]!.append(ghostModeSettingsItem(context: context, presentationData: presentationData, interaction: interaction, id: "ghostMode"))
     items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 2, text: presentationData.strings.Settings_ChatSettings, icon: PresentationResourcesSettings.dataAndStorage, action: {
         interaction.openSettings(.dataAndStorage)
     }))

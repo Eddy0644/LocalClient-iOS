@@ -79,14 +79,12 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     
     public var rootTabController: TabBarController?
     
-    /// The Contacts screen `openContacts()` pushed; `getContactsController()` returns it while it is open.
-    private weak var contactsController: ContactsController?
+    private var contactsController: ContactsController?
     public var callListController: CallListController?
     public var chatListController: ChatListController?
     public var accountSettingsController: PeerInfoScreen?
     public var newsController: NewsScreen?
     
-    private var permissionsDisposable: Disposable?
     private var presentationDataDisposable: Disposable?
     private var presentationData: PresentationData
     
@@ -148,7 +146,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     }
     
     deinit {
-        self.permissionsDisposable?.dispose()
         self.presentationDataDisposable?.dispose()
         self.applicationInFocusDisposable?.dispose()
         self.storyUploadEventsDisposable?.dispose()
@@ -203,6 +200,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     public func addRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
         let tabBarController = TabBarControllerImpl(theme: self.presentationData.theme, strings: self.presentationData.strings)
         tabBarController.navigationPresentation = .master
+        let contactsController = ContactsController(context: self.context)
         let chatListController = self.context.sharedContext.makeChatListController(context: self.context, location: .chatList(groupId: .root), controlsHistoryPreload: true, hideNetworkActivityStatus: false, previewing: false, enableDebugActions: !GlobalExperimentalSettings.isAppStoreBuild)
         if let sharedContext = self.context.sharedContext as? SharedAccountContextImpl {
             chatListController.tabBarItem.badgeValue = sharedContext.switchingData.chatListBadge
@@ -212,7 +210,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         // Created even when hidden, like the calls tab: `updateRootControllers` shows and hides it.
         let newsController = NewsScreen(context: self.context)
         
-        var controllers: [ViewController] = []
+        var controllers: [ViewController] = [contactsController]
         
         if showCallsTab {
             controllers.append(callListController)
@@ -244,6 +242,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
         tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? (controllers.count - 1) : chatsIndex)
         
+        self.contactsController = contactsController
         self.callListController = callListController
         self.newsController = newsController
         self.chatListController = chatListController
@@ -256,7 +255,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         guard let rootTabController = self.rootTabController as? TabBarControllerImpl else {
             return
         }
-        var controllers: [ViewController] = []
+        var controllers: [ViewController] = [self.contactsController!]
         if showCallsTab {
             controllers.append(self.callListController!)
         }
@@ -266,11 +265,11 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         controllers.append(self.chatListController!)
         controllers.append(self.accountSettingsController!)
 
-        // A removed selected tab would otherwise fall back to index 0: select Chats instead.
-        var selectedIndex: Int?
-        if let currentController = rootTabController.currentController, !controllers.contains(where: { $0 === currentController }) {
-            selectedIndex = controllers.firstIndex(where: { $0 === self.chatListController })
-        }
+        // Preserve the selected instance, including a selection still waiting for its controller to become ready.
+        // If the selected optional tab was removed, fall back to Chats rather than Contacts at index 0.
+        let selectedController = rootTabController.controllers[rootTabController.selectedIndex]
+        let selectedIndex = controllers.firstIndex(where: { $0 === selectedController })
+            ?? controllers.firstIndex(where: { $0 === self.chatListController })
         rootTabController.setControllers(controllers, selectedIndex: selectedIndex)
     }
     
@@ -906,7 +905,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
     }
     
-    /// Contacts has no tab: the Settings tab, with the screen Settings ▸ Contacts pushes over it.
     public func openContacts() {
         guard let rootTabController = self.rootTabController else {
             return
@@ -914,13 +912,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         
         self.popToRoot(animated: false)
     
-        if let index = rootTabController.controllers.firstIndex(where: { $0 is PeerInfoScreenImpl }) {
+        if let index = rootTabController.controllers.firstIndex(where: { $0 === self.contactsController }) {
             rootTabController.selectedIndex = index
         }
-        
-        let contactsController = ContactsController(context: self.context)
-        self.contactsController = contactsController
-        self.pushViewController(contactsController)
     }
         
     public func openSettings(edit: Bool) {

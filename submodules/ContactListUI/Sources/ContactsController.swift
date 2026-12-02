@@ -65,6 +65,7 @@ public class ContactsController: ViewController {
     
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
+    private var permissionWarningDisposable: Disposable?
     private var selectionDisposable: Disposable?
     private var actionDisposable = MetaDisposable()
     private let sortOrderPromise = Promise<ContactsSortOrder>()
@@ -80,8 +81,7 @@ public class ContactsController: ViewController {
     private var hasAppeared = false
     private var appearActions: [(ContactsController) -> Void] = []
     
-    /// The Contacts screen, pushed over Settings (Settings ▸ Contacts, `tg://contacts`): the header has a back button,
-    /// Sort and Add.
+    /// The root Contacts tab, also selected by `tg://contacts`.
     public init(context: AccountContext) {
         self.context = context
         
@@ -92,6 +92,14 @@ public class ContactsController: ViewController {
         self.statusBar.statusBarStyle = self.presentationData.theme.rootController.statusBarStyle.style
         
         self.title = self.presentationData.strings.Contacts_Title
+        self.tabBarItem.title = self.presentationData.strings.Contacts_Title
+        self.tabBarItemContextActionType = .always
+        let icon = UIImage(bundleImageName: "Chat List/Tabs/IconContacts")
+        self.tabBarItem.image = icon
+        self.tabBarItem.selectedImage = icon
+        if !self.presentationData.reduceMotion {
+            self.tabBarItem.animationName = "TabContacts"
+        }
         
         self.navigationItem.backBarButtonItem = UIBarButtonItem(title: self.presentationData.strings.Common_Back, style: .plain, target: nil, action: nil)
         
@@ -115,7 +123,30 @@ public class ContactsController: ViewController {
             }
         }).strict()
         
-        // The contacts-access warning is Settings ▸ Contacts' (`contactsPermissionWarning` in PeerInfoScreen).
+        self.permissionWarningDisposable = (combineLatest(
+            DeviceAccess.authorizationStatus(subject: .contacts),
+            context.sharedContext.accountManager.noticeEntry(key: ApplicationSpecificNotice.permissionWarningKey(permission: .contacts)!),
+            context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: PreferencesKeys.contactsSettings))
+        )
+        |> map { status, noticeView, preferences -> Bool in
+            let settings: ContactsSettings = preferences?.get(ContactsSettings.self) ?? ContactsSettings.defaultSettings
+            if !settings.synchronizeContacts {
+                return false
+            }
+            if let timestamp = noticeView.value.flatMap({ ApplicationSpecificNotice.getTimestampValue($0) }), timestamp > 0 {
+                return false
+            }
+            return ![.allowed, .limited].contains(status)
+        }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { [weak self] warning in
+            guard let self else {
+                return
+            }
+            self.tabBarItem.badgeValue = warning ? "!" : nil
+            self.tabBarItem.accessibilityValue = warning ? self.presentationData.strings.VoiceOver_TabBar_AttentionRequired : nil
+        })
+
         self.sortOrderPromise.set(context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.contactSynchronizationSettings])
         |> map { sharedData -> ContactsSortOrder in
             let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.contactSynchronizationSettings]?.get(ContactSynchronizationSettings.self)
@@ -129,6 +160,7 @@ public class ContactsController: ViewController {
     
     deinit {
         self.presentationDataDisposable?.dispose()
+        self.permissionWarningDisposable?.dispose()
         self.actionDisposable.dispose()
         self.selectionDisposable?.dispose()
     }
@@ -137,6 +169,9 @@ public class ContactsController: ViewController {
         self.statusBar.statusBarStyle = self.presentationData.theme.rootController.statusBarStyle.style
         
         self.title = self.presentationData.strings.Contacts_Title
+        self.tabBarItem.title = self.presentationData.strings.Contacts_Title
+        self.tabBarItem.animationName = self.presentationData.reduceMotion ? nil : "TabContacts"
+        self.tabBarItem.accessibilityValue = self.tabBarItem.badgeValue != nil ? self.presentationData.strings.VoiceOver_TabBar_AttentionRequired : nil
         self.navigationItem.backBarButtonItem = UIBarButtonItem(title: self.presentationData.strings.Common_Back, style: .plain, target: nil, action: nil)
     }
     
@@ -387,6 +422,7 @@ public class ContactsController: ViewController {
     override public func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         
+        self.hasAppeared = false
         self.contactsNode.contactListNode.enableUpdates = false
     }
     
@@ -426,9 +462,7 @@ public class ContactsController: ViewController {
         }
     }
     
-    /// Opens the sort menu from the header's Sort button (`tg://contacts/sort`). Right after the push the button is
-    /// still out of the window (the bar's push transition hands it back a moment later): the menu waits for it, for a
-    /// second at most, rather than open anchored nowhere.
+    /// Opens the sort menu from the header's Sort button (`tg://contacts/sort`) once its anchor is in the window.
     public func sortPressed() {
         self.presentSortMenuFromHeader(attemptsLeft: 20)
     }
@@ -448,8 +482,7 @@ public class ContactsController: ViewController {
         self.presentSortMenu(sourceView: sortButtonView, gesture: nil)
     }
     
-    /// Runs `action` once the screen is on screen: at once if it already is. A deep link that pushes the screen acts
-    /// on its header only after the push has landed.
+    /// Runs `action` after the selected tab appears, or immediately if it is already visible.
     public func performWhenAppeared(_ action: @escaping (ContactsController) -> Void) {
         if self.hasAppeared {
             action(self)
@@ -636,6 +669,10 @@ public class ContactsController: ViewController {
         })
     }
     
+    override public func tabBarItemContextAction(sourceView: ContextExtractedContentContainingView, gesture: ContextGesture) {
+        self.presentSortMenu(sourceView: sourceView, gesture: gesture)
+    }
+
     override public func tabBarActivateSearch() {
         self.activateSearch()
     }

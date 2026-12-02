@@ -1,5 +1,5 @@
 import Foundation
-import CoreFoundation
+import notify
 import Postbox
 import SwiftSignalKit
 
@@ -39,9 +39,11 @@ public final class GhostModeSettings {
         }
     }
 
-    private static let notification = "org.telegram.localGhostMode.changed" as CFString
+    private static let notification = "org.telegram.localGhostMode.changed"
+    private static let notificationQueue = DispatchQueue(label: "org.telegram.GhostModeSettings")
     private let defaults: UserDefaults
     private let observesExternalChanges: Bool
+    private var notificationToken: Int32 = NOTIFY_TOKEN_INVALID
     private let lock = NSRecursiveLock()
     private var entries: [PeerId: Entry] = [:]
 
@@ -59,16 +61,17 @@ public final class GhostModeSettings {
         self.defaults = defaults
         self.observesExternalChanges = observesExternalChanges
         if observesExternalChanges {
-            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque(), { _, observer, _, _, _ in
-                guard let observer else { return }
-                Unmanaged<GhostModeSettings>.fromOpaque(observer).takeUnretainedValue().reload()
-            }, Self.notification, nil, .deliverImmediately)
+            // CF's Darwin center requires a running main run loop. Account workers and
+            // headless extensions must receive policy changes without depending on it.
+            let _ = notify_register_dispatch(Self.notification, &self.notificationToken, Self.notificationQueue, { [weak self] _ in
+                self?.reload()
+            })
         }
     }
 
     deinit {
-        if self.observesExternalChanges {
-            CFNotificationCenterRemoveEveryObserver(CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque())
+        if self.notificationToken != NOTIFY_TOKEN_INVALID {
+            notify_cancel(self.notificationToken)
         }
     }
 
@@ -112,7 +115,7 @@ public final class GhostModeSettings {
         self.lock.unlock()
         self.publish(accountPeerId)
         if self.observesExternalChanges {
-            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(rawValue: Self.notification), nil, nil, true)
+            notify_post(Self.notification)
         }
     }
 

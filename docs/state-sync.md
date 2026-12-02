@@ -88,7 +88,8 @@ are the audit's.
 ## Device-local outgoing ghost policy
 
 `Sources/Settings/GhostModeSettings.swift` stores independent account-keyed options in the app's shared App Group,
-with live cross-process invalidation for extensions. `Network` installs the policy before authorized managed work.
+with dispatch-delivered Darwin invalidation for extensions, independent of the main run loop. `Network` installs
+the policy before authorized managed work.
 The policy suppresses selected outgoing receipts/presence/typing requests by completing without a server result;
 it never fabricates acknowledgements, pts or updates. Incoming pushes, difference polling and history loading are
 unchanged. This deliberate user-requested suppression is not a terminal error or abandonment of ordinary sync.

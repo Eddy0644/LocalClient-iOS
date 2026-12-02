@@ -49,6 +49,21 @@ jobs:
       - name: Check packaging policy
         run: python3 -m unittest discover -s build-system/tests -p test_ci.py
 
+      - name: Inspect notification delivery
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun swift build-system/notification_probe.swift
+          xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios15.0-simulator \
+            build-system/notification_probe.swift -o "$RUNNER_TEMP/notification-probe"
+          DEVICE=$(xcrun simctl create NotificationProbe com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          trap 'xcrun simctl shutdown "$DEVICE"; xcrun simctl delete "$DEVICE"' EXIT
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl spawn "$DEVICE" "$RUNNER_TEMP/notification-probe"
+          echo 'Diagnostic-only run; do not build a delivery archive.'
+          exit 1
+
       - name: Check local policy
         shell: bash
         run: |

@@ -1,6 +1,7 @@
 import UIKit
 import Display
 import ItemListUI
+import NavigationBarNode
 import SettingsUI
 import TelegramCore
 import TelegramPresentationData
@@ -11,6 +12,16 @@ final class Application: UIApplication {}
 
 @objc(AppDelegate)
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        defaultNavigationBarImpl = { presentationData in
+            return NavigationBarNode(presentationData: presentationData)
+        }
+        defaultNavigationBarTransitionRenderer = { bottom, top in
+            return makeNavigationBarTransitionRenderer(bottom: bottom, top: top)
+        }
+        return true
+    }
+
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: "Default", sessionRole: session.role)
         configuration.delegateClass = SceneDelegate.self

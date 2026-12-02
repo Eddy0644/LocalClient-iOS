@@ -28,6 +28,7 @@ swift_library(
     deps = [
         "//submodules/Display", "//submodules/ItemListUI", "//submodules/SettingsUI",
         "//submodules/TelegramCore", "//submodules/TelegramPresentationData", "//submodules/SSignalKit/SwiftSignalKit",
+        "//submodules/TelegramUI/Components/NavigationBarNode",
     ],
 )
 

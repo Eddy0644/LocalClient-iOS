@@ -12,6 +12,8 @@ Use an application host for these IPC tests; do not replace the notification pat
 The public CI builds the complete hosted test target first, shuts down Bazel without deleting its products, then
 fully boots a dedicated simulator before running tests on that UDID. Simulator cold boot is outside the test timeout;
 compiler workers do not compete with UIKit startup. The job deletes only its own test and recording simulators.
+The settings host registers the production `NavigationBarNode` factory and transition renderer in
+`didFinishLaunchingWithOptions`, before a scene creates any `ItemListController`, just like the main app.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

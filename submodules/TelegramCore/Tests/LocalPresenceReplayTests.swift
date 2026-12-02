@@ -171,6 +171,29 @@ final class LocalPresenceReplayTests: XCTestCase {
         self.fixture.seedPeers([own])
     }
 
+    func testEveryPrivacyRuleRetainsItsDecisionAfterPostboxPersistence() throws {
+        let userId = self.peerId.id._internalGetInt64Value()
+        let target = LocalPresencePrivacyTarget(id: self.peerId, isContact: true, isCloseFriend: true, isPremium: true, isBot: true)
+        let cases: [(LocalPresencePrivacyRule, Bool)] = [
+            (.allowAll, true), (.denyAll, false),
+            (.contacts(true), true), (.contacts(false), false),
+            (.users(true, [userId]), true), (.users(false, [userId]), false),
+            (.chatParticipants(true, [9]), true), (.chatParticipants(false, [9]), false),
+            (.closeFriends, true), (.premium, true),
+            (.bots(true), true), (.bots(false), false)
+        ]
+        for (rule, expected) in cases {
+            self.fixture.transaction {
+                updateLocalPresencePrivacy(transaction: $0, rules: [rule, expected ? .denyAll : .allowAll])
+            }
+            let stored = try XCTUnwrap(self.fixture.transaction {
+                $0.getPreferencesEntry(key: PreferencesKeys.localPresencePrivacy)?.get(LocalPresencePrivacyState.self)
+            } ?? nil)
+            XCTAssertEqual(stored.rules, [rule, expected ? .denyAll : .allowAll], "\(rule)")
+            XCTAssertEqual(localPresencePrivacyAllows(stored.rules, target: target, membership: { $0 == 9 }), expected, "\(rule)")
+        }
+    }
+
     func testAccountLifecycleRefreshesContactsRulesTogglesAndPreservesRawBytes() throws {
         self.makeAccountPremium()
         self.seedPresence(.present(until: Int32.max))

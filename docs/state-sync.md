@@ -293,8 +293,9 @@ create activity. The presentation layer preserves that timestamp for the native 
 window, without storing an approximated presence back into Postbox.
 
 `.UpdateLocalPresencePrivacy` stores ordered server status-privacy rules from `updatePrivacy`; membership-changing
-updates invalidate their group-membership evaluation. Both operations end pending message batches like other
-content operations. The authorized-account service observes the persisted rules, contacts and relevant peers even
+updates invalidate their group-membership evaluation. Rule persistence uses explicit flat type tags and payload
+fields: Postbox rejects the nested containers synthesized for Swift associated-value enums. Both operations end
+pending message batches like other content operations. The authorized-account service observes the persisted rules, contacts and relevant peers even
 when no settings screen is open. It invalidates UI views without rewriting raw presence/subscription data; unknown
 privacy or inaccessible membership does not reveal Premium-only exact timestamps. `LocalPresenceReplayTests` in the
 focused `LocalPrivacySettingsTests` target exercises this path with the real interpreter, replayer and Postbox.

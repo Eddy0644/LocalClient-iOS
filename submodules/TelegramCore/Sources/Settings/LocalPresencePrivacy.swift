@@ -30,6 +30,59 @@ enum LocalPresencePrivacyRule: Codable, Equatable {
         case .privacyValueDisallowBots: self = .bots(false)
         }
     }
+
+    // Postbox does not support the nested containers synthesized for associated-value enums.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StringCodingKey.self)
+        switch try container.decode(Int32.self, forKey: "t") {
+        case 0:
+            self = .allowAll
+        case 1:
+            self = .denyAll
+        case 2:
+            self = .contacts(try container.decode(Bool.self, forKey: "allow"))
+        case 3:
+            self = .users(try container.decode(Bool.self, forKey: "allow"), try container.decode([Int64].self, forKey: "ids"))
+        case 4:
+            self = .chatParticipants(try container.decode(Bool.self, forKey: "allow"), try container.decode([Int64].self, forKey: "ids"))
+        case 5:
+            self = .closeFriends
+        case 6:
+            self = .premium
+        case 7:
+            self = .bots(try container.decode(Bool.self, forKey: "allow"))
+        default:
+            throw DecodingError.dataCorruptedError(forKey: "t", in: container, debugDescription: "Unknown local presence privacy rule")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: StringCodingKey.self)
+        switch self {
+        case .allowAll:
+            try container.encode(0 as Int32, forKey: "t")
+        case .denyAll:
+            try container.encode(1 as Int32, forKey: "t")
+        case let .contacts(allow):
+            try container.encode(2 as Int32, forKey: "t")
+            try container.encode(allow, forKey: "allow")
+        case let .users(allow, ids):
+            try container.encode(3 as Int32, forKey: "t")
+            try container.encode(allow, forKey: "allow")
+            try container.encode(ids, forKey: "ids")
+        case let .chatParticipants(allow, ids):
+            try container.encode(4 as Int32, forKey: "t")
+            try container.encode(allow, forKey: "allow")
+            try container.encode(ids, forKey: "ids")
+        case .closeFriends:
+            try container.encode(5 as Int32, forKey: "t")
+        case .premium:
+            try container.encode(6 as Int32, forKey: "t")
+        case let .bots(allow):
+            try container.encode(7 as Int32, forKey: "t")
+            try container.encode(allow, forKey: "allow")
+        }
+    }
 }
 
 struct LocalPresencePrivacyState: Codable, Equatable {

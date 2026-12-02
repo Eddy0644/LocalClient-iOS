@@ -3,6 +3,13 @@
 What each app-side test target pins, and what it shows about running app code in a test process. Run one
 with `Make.py test --target <label>` (root `CLAUDE.md`, "Running tests").
 
+`//submodules/TelegramCore:GhostModeSettingsTests` covers independent ghost preferences, live shared-domain
+invalidation, the real Network request gates and managed read consumers, and presence policy. It runs in
+`//Tests/LocalSettingsHarness:LocalSettingsHarness`, as does the aggregate `TelegramCoreTests` which includes it.
+The CI hostless logic runner disables Darwin notifications: both registration and posting return
+`NOTIFY_STATUS_OPT_DISABLE` (8), even though an independently launched simulator executable receives them normally.
+Use an application host for these IPC tests; do not replace the notification path, skip the test, or increase its timeout.
+
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 
 `//submodules/Postbox:PostboxTests` covers `SqliteValueBox` and individual Postbox tables directly against an in-memory

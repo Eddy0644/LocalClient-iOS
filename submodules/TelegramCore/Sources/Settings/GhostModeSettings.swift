@@ -63,11 +63,9 @@ public final class GhostModeSettings {
         if observesExternalChanges {
             // CF's Darwin center requires a running main run loop. Account workers and
             // headless extensions must receive policy changes without depending on it.
-            let status = notify_register_dispatch(Self.notification, &self.notificationToken, Self.notificationQueue, { [weak self] _ in
-                print("Ghost diagnostic callback", self != nil)
+            let _ = notify_register_dispatch(Self.notification, &self.notificationToken, Self.notificationQueue, { [weak self] _ in
                 self?.reload()
             })
-            print("Ghost diagnostic register", ObjectIdentifier(self), status, self.notificationToken)
         }
     }
 
@@ -117,7 +115,7 @@ public final class GhostModeSettings {
         self.lock.unlock()
         self.publish(accountPeerId)
         if self.observesExternalChanges {
-            print("Ghost diagnostic post", ObjectIdentifier(self), notify_post(Self.notification))
+            notify_post(Self.notification)
         }
     }
 
@@ -125,9 +123,6 @@ public final class GhostModeSettings {
         self.lock.lock()
         let value = self.read(id)
         let entry = self.entry(id)
-        if self.observesExternalChanges {
-            print("Ghost diagnostic publish", ObjectIdentifier(self), id, value, entry.value, entry.isEmitting)
-        }
         guard value != entry.value else {
             self.lock.unlock()
             return
@@ -154,16 +149,13 @@ public final class GhostModeSettings {
     }
 
     private func reload() {
-        print("Ghost diagnostic reload begin", ObjectIdentifier(self))
         self.lock.lock()
         self.defaults.synchronize()
         let ids = Array(self.entries.keys)
         self.lock.unlock()
-        print("Ghost diagnostic reload read", ObjectIdentifier(self), ids)
         for id in ids {
             self.publish(id)
         }
-        print("Ghost diagnostic reload end", ObjectIdentifier(self))
     }
 
     public func signal(accountPeerId: PeerId) -> Signal<GhostModePreferences, NoError> {

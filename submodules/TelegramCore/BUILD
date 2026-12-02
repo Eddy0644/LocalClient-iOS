@@ -66,6 +66,9 @@ ios_unit_test(
     name = "TelegramCoreTests",
     minimum_os_version = "15.0",
     runner = ":TelegramCoreTestRunner",
+    # This aggregate includes GhostModeSettingsTests, which needs live Darwin IPC.
+    test_host = "//Tests/LocalSettingsHarness:LocalSettingsHarness",
+    linkopts = ["-framework", "MediaPlayer"],
     deps = [
         ":TelegramCoreTestsLib",
     ],
@@ -121,6 +124,9 @@ ios_unit_test(
     name = "GhostModeSettingsTests",
     minimum_os_version = "15.0",
     runner = ":LocalPrivacySettingsTestRunner",
+    # The hostless logic runner disables libnotify (NOTIFY_STATUS_OPT_DISABLE).
+    test_host = "//Tests/LocalSettingsHarness:LocalSettingsHarness",
+    linkopts = ["-framework", "MediaPlayer"],
     deps = [":GhostModeSettingsTestsLib"],
     visibility = ["//visibility:public"],
 )

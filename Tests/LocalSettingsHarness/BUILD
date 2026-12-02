@@ -45,6 +45,7 @@ ios_application(
         "//submodules/LegacyComponents:LegacyComponentsResources", "//submodules/LegacyComponents:LegacyComponentsAssets",
     ],
     deps = ["//Tests/Common:Main", ":LocalSettingsHarnessLib"],
+    visibility = ["//submodules/TelegramCore:__pkg__"],
 )
 
 ios_test_runner(

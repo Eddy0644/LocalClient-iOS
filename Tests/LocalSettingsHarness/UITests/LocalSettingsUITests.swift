@@ -20,8 +20,14 @@ final class LocalSettingsUITests: XCTestCase {
                         for _ in 0 ..< 5 where !control.isHittable { app.swipeUp() }
                         XCTAssertTrue(control.isHittable, label)
                         let previous = control.value as? String
-                        control.tap()
-                        let changed = NSPredicate { _, _ in (control.value as? String) != previous }
+                        XCTAssertNotNil(previous, label)
+                        // The labelled accessibility row passes touches through; only the trailing UISwitch toggles.
+                        control.coordinate(withNormalizedOffset: CGVector(dx: 1.0, dy: 0.5))
+                            .withOffset(CGVector(dx: -40.0, dy: 0.0)).tap()
+                        let changed = NSPredicate { _, _ in
+                            guard let current = control.value as? String else { return false }
+                            return current != previous
+                        }
                         expectation(for: changed, evaluatedWith: control)
                         waitForExpectations(timeout: 3)
                     }

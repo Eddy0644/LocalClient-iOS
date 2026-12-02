@@ -14,6 +14,9 @@ fully boots a dedicated simulator before running tests on that UDID. Simulator c
 compiler workers do not compete with UIKit startup. The job deletes only its own test and recording simulators.
 The settings host registers the production `NavigationBarNode` factory and transition renderer in
 `didFinishLaunchingWithOptions`, before a scene creates any `ItemListController`, just like the main app.
+Its UI tests tap the trailing switch inside the labelled row: `AccessibilityAreaNode` passes ordinary touches
+through, so tapping the row centre does not toggle a switch. They assert non-nil state changes and the enabled count.
+CI retains the simulator's native interaction recording even when the UI test fails, in addition to the page captures.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

@@ -46,7 +46,7 @@ class PackagePolicyTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.path = Path(self.temporary.name) / "LocalClient-TrollStore.ipa"
+        self.path = Path(self.temporary.name) / "tg3LocalClient.ipa"
 
     def archive(self, *, main_options=None, extension_entitlements=None, extension_options=None):
         with zipfile.ZipFile(self.path, "w") as archive:

@@ -85,6 +85,27 @@ are the audit's.
 - The truth server (`TruthServer/`, below): `TruthRequest`, `TruthWorld`, `TruthAnswers`, `TruthSession`; tested by
   `TruthRequestTests`, `TruthWorldTests`; sessions in `TruthSessionTests`.
 
+## Device-local outgoing ghost policy
+
+`Sources/Settings/GhostModeSettings.swift` stores independent account-keyed options in the app's shared App Group,
+with live cross-process invalidation for extensions. `Network` installs the policy before authorized managed work.
+The policy suppresses selected outgoing receipts/presence/typing requests by completing without a server result;
+it never fabricates acknowledgements, pts or updates. Incoming pushes, difference polling and history loading are
+unchanged. This deliberate user-requested suppression is not a terminal error or abandonment of ordinary sync.
+
+Interactive read origins leave authoritative Postbox read watermarks and content-read state untouched while
+message ghost reading is enabled. No hidden read watermark is accumulated for a later flush; unread badges can
+remain until a fresh normal read. Already-pending operations must retire on a no-result completion without
+restarting pagination forever. Secret-chat read-content operations are blocked before reserving sequence/key
+usage; a previously reserved operation uses the protocol's real no-op service action, preserving the sequence
+and actual send acknowledgement without transmitting read IDs.
+
+`ManagedAccountPresence` keeps foreground heartbeats separate from the optional three-second offline request.
+Enabling hidden online immediately requests offline and cancels online heartbeats; disabling restores normal
+foreground behavior. Auto-offline reacts to real outgoing online-inducing activity and raw own-peer presence,
+not the local approximate-presence projection, and repeated activity does not postpone its first deadline.
+Focused regressions are in `Tests/GhostMode*.swift`, target `//submodules/TelegramCore:GhostModeSettingsTests`.
+
 ## Ingress and the operation queue
 
 ### The shell

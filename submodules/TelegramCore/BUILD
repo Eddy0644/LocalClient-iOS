@@ -98,3 +98,29 @@ ios_unit_test(
     deps = [":LocalPrivacySettingsTestsLib"],
     visibility = ["//visibility:public"],
 )
+
+swift_library(
+    name = "GhostModeSettingsTestsLib",
+    testonly = True,
+    srcs = glob(["Tests/GhostMode*.swift"]) + [
+        "Tests/StateSync/StateSyncFixture.swift",
+        "Tests/StateSync/ScriptedServer.swift",
+        "Tests/StateSync/UnusedEncryptionProvider.swift",
+    ],
+    deps = [
+        ":TelegramCore",
+        "//submodules/Postbox:Postbox",
+        "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+        "//submodules/TelegramApi:TelegramApi",
+        "//submodules/MtProtoKit:MtProtoKit",
+        "//submodules/EncryptionProvider:EncryptionProvider",
+    ],
+)
+
+ios_unit_test(
+    name = "GhostModeSettingsTests",
+    minimum_os_version = "15.0",
+    runner = ":LocalPrivacySettingsTestRunner",
+    deps = [":GhostModeSettingsTestsLib"],
+    visibility = ["//visibility:public"],
+)

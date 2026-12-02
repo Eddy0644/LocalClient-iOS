@@ -138,7 +138,7 @@ private enum PrivacyAndSecurityEntry: ItemListNodeEntry {
     case dataSettings(PresentationTheme, String)
     case dataSettingsInfo(PresentationTheme, String)
     case openLinksIn(PresentationTheme, String, String)
-    case localPrivacy(PresentationTheme)
+    case localPrivacy(PresentationTheme, String)
     
     var section: ItemListSectionId {
         switch self {
@@ -434,8 +434,8 @@ private enum PrivacyAndSecurityEntry: ItemListNodeEntry {
                 } else {
                     return false
                 }
-            case let .localPrivacy(lhsTheme):
-                if case let .localPrivacy(rhsTheme) = rhs, lhsTheme === rhsTheme {
+            case let .localPrivacy(lhsTheme, lhsText):
+                if case let .localPrivacy(rhsTheme, rhsText) = rhs, lhsTheme === rhsTheme, lhsText == rhsText {
                     return true
                 } else {
                     return false
@@ -563,8 +563,8 @@ private enum PrivacyAndSecurityEntry: ItemListNodeEntry {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text, label: value, sectionId: self.section, style: .blocks, action: {
                     arguments.openBrowserSelection()
                 })
-            case .localPrivacy:
-                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "本机隐私", label: "", sectionId: self.section, style: .blocks, action: {
+            case let .localPrivacy(_, text):
+                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text, label: "", sectionId: self.section, style: .blocks, action: {
                     arguments.openLocalPrivacy()
                 })
         }
@@ -841,7 +841,7 @@ private func privacyAndSecurityControllerEntries(
     entries.append(.dataSettingsInfo(presentationData.theme, presentationData.strings.PrivacySettings_DataSettingsHelp))
     
     entries.append(.openLinksIn(presentationData.theme, presentationData.strings.ChatSettings_OpenLinksIn, defaultWebBrowser))
-    entries.append(.localPrivacy(presentationData.theme))
+    entries.append(.localPrivacy(presentationData.theme, LocalSettingsStrings(strings: presentationData.strings)[.localPrivacyTitle]))
 
     return entries
 }

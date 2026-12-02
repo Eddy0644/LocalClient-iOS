@@ -60,6 +60,38 @@ jobs:
             --codesigningInformationPath=build-input/codesigning \
             --target=//submodules/TelegramCore:LocalPrivacySettingsTests \
             --testFilter=LocalPrivacySettingsTests 2>&1 | tee "$RUNNER_TEMP/build.log"
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
+            --configurationPath=build-input/ci-configuration.json \
+            --codesigningInformationPath=build-input/codesigning \
+            --target=//submodules/TelegramCore:GhostModeSettingsTests 2>&1 | tee "$RUNNER_TEMP/build.log"
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
+            --configurationPath=build-input/ci-configuration.json \
+            --codesigningInformationPath=build-input/codesigning \
+            --target=//submodules/SettingsUI:SettingsUITests \
+            --testFilter=LocalSettingsStringsTests 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Check settings surface
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
+            --configurationPath=build-input/ci-configuration.json \
+            --codesigningInformationPath=build-input/codesigning \
+            --target=//Tests/LocalSettingsHarness:LocalSettingsUITests 2>&1 | tee "$RUNNER_TEMP/build.log"
+          bash build-system/capture_local_settings.sh "$RUNNER_TEMP/local-settings-proof"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-settings-proof-${{ github.run_number }}
+          path: ${{ runner.temp }}/local-settings-proof
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Clean simulator outputs
+        run: |
           # Simulator objects are not reusable by the device build; reclaim only our build outputs.
           python3 build-system/Make/Make.py --bazelUserRoot="$RUNNER_TEMP/bazel" clean
 
@@ -74,7 +106,7 @@ jobs:
             --codesigningInformationPath=build-input/codesigning \
             --configuration=release_arm64 \
             --buildNumber="$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/build.log"
-          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/LocalClient-TrollStore.ipa
+          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/tg3LocalClient.ipa
 
       - uses: actions/upload-artifact@v4
         with:

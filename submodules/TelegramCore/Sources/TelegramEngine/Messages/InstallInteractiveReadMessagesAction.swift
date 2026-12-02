@@ -5,6 +5,7 @@ import SwiftSignalKit
 
 func _internal_installInteractiveReadMessagesAction(postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, threadId: Int64?) -> Disposable {
     return postbox.installStoreMessageAction(peerId: peerId, { messages, transaction in
+        guard !ghostModePreventsReading(transaction: transaction) else { return }
         var consumeMessageIds: [MessageId] = []
         var readReactionOrPollVotesIds: [MessageId] = []
         
@@ -185,6 +186,7 @@ private final class StoreOrUpdateMessageActionImpl: StoreOrUpdateMessageAction {
     }
     
     func addOrUpdate(messages: [StoreMessage], transaction: Transaction) {
+        guard !ghostModePreventsReading(transaction: transaction) else { return }
         var readReactionIds: [MessageId: [ReactionsMessageAttribute.RecentPeer]] = [:]
         var readPollVoteIds = Set<MessageId>()
         

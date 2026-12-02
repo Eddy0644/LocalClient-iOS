@@ -173,6 +173,7 @@ enum PeerInfoSettingsSection {
     case chatFolders
     case notificationsAndSounds
     case privacyAndSecurity
+    case ghostMode
     case passwordSetup
     case dataAndStorage
     case appearance
@@ -382,6 +383,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     let sourceMessageId: EngineMessage.Id?
     var canDeleteReaction = false
     var dataDisposable: Disposable?
+    private var ghostModeDisposable: Disposable?
     
     let activeActionDisposable = MetaDisposable()
     let logoutConfirmationDisposable = MetaDisposable()
@@ -2725,6 +2727,14 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 }
             })
         }
+        if isSettings || isMyProfile {
+            self.ghostModeDisposable = (GhostModeSettings.shared.signal(accountPeerId: context.account.peerId)
+            |> map { $0.enabledCount }
+            |> distinctUntilChanged
+            |> deliverOnMainQueue).start(next: { [weak self] _ in
+                self?.requestLayout(animated: false)
+            })
+        }
     }
     
     /// The navigation bar, then the header (avatar, name, status), then the rows. The header's frame starts where the
@@ -2747,6 +2757,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     
     deinit {
         self.dataDisposable?.dispose()
+        self.ghostModeDisposable?.dispose()
         self.walletStickersPreloadDisposable.dispose()
         self.hiddenMediaDisposable?.dispose()
         self.activeActionDisposable.dispose()

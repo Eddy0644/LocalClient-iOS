@@ -9,6 +9,9 @@ invalidation, the real Network request gates and managed read consumers, and pre
 The CI hostless logic runner disables Darwin notifications: both registration and posting return
 `NOTIFY_STATUS_OPT_DISABLE` (8), even though an independently launched simulator executable receives them normally.
 Use an application host for these IPC tests; do not replace the notification path, skip the test, or increase its timeout.
+The public CI builds the complete hosted test target first, shuts down Bazel without deleting its products, then
+fully boots a dedicated simulator before running tests on that UDID. Simulator cold boot is outside the test timeout;
+compiler workers do not compete with UIKit startup. The job deletes only its own test and recording simulators.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

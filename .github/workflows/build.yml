@@ -30,6 +30,8 @@ jobs:
         run: |
           XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
           sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          BAZEL_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["bazel"].split(":")[0])')
+          echo "BAZEL_BINARY=$GITHUB_WORKSPACE/build-input/bazel-$BAZEL_VERSION-darwin-arm64" >> "$GITHUB_ENV"
           xcodebuild -version
           df -h .
 
@@ -48,6 +50,33 @@ jobs:
 
       - name: Check packaging policy
         run: python3 -m unittest discover -s build-system/tests -p test_ci.py
+
+      - name: Build settings test host
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="$RUNNER_TEMP/bazel" build \
+            --configurationPath=build-input/ci-configuration.json \
+            --codesigningInformationPath=build-input/codesigning \
+            --configuration=debug_sim_arm64 --buildNumber=10000 \
+            --target=//submodules/TelegramCore:GhostModeSettingsTests 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Prepare test simulator
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Preserve compiled products, but release the compiler workers before booting UIKit.
+          "$BAZEL_BINARY" --output_user_root="$RUNNER_TEMP/bazel" shutdown
+          vm_stat
+          df -h .
+          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          # The pinned rules_apple runner accepts an explicit, already-ready simulator.
+          printf 'test --test_arg=--destination=platform=ios_simulator,id=%s\n' "$DEVICE" >> build-input/ci.bazelrc
 
       - name: Check local policy
         shell: bash
@@ -81,6 +110,16 @@ jobs:
             --configurationPath=build-input/ci-configuration.json \
             --codesigningInformationPath=build-input/codesigning \
             --target=//Tests/LocalSettingsHarness:LocalSettingsUITests 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Release test simulator
+        if: always() && env.CI_SIMULATOR_UDID != ''
+        run: |
+          xcrun simctl shutdown "$CI_SIMULATOR_UDID" || true
+          xcrun simctl delete "$CI_SIMULATOR_UDID"
+
+      - name: Record settings surface
+        run: |
+          "$BAZEL_BINARY" --output_user_root="$RUNNER_TEMP/bazel" shutdown
           bash build-system/capture_local_settings.sh "$RUNNER_TEMP/local-settings-proof"
 
       - uses: actions/upload-artifact@v4

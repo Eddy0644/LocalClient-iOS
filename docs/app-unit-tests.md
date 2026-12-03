@@ -31,6 +31,9 @@ The workflow explicitly presents its owned device in Xcode 27's Device Hub via `
 Recorder startup and shutdown are bounded, and forced recorder termination fails evidence capture. Phase markers
 and recorder errors remain in the job log. The UI step has a 25-minute deadline and uploads available evidence even
 when cancelled; optional touch-log collection runs only after retaining test evidence and has a 30-second deadline.
+Startup failures retain native recorder/service stack samples, memory and process snapshots, booted-device state,
+and screenshots where available. Each diagnostic command has a 15-second deadline; diagnostics never turn a failed
+recording into a passing UI check.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

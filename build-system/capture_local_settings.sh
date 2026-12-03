@@ -39,6 +39,39 @@ stop_recording() {
   REC=""
   return "$status"
 }
+collect_recording_diagnostics() {
+  echo "Collecting recorder startup diagnostics (15s per command)." >&2
+  python3 - "$OUT" "$UDID" "$REC" > "$OUT/recorder-diagnostics.log" 2>&1 <<'PY'
+import pathlib
+import subprocess
+import sys
+
+out = pathlib.Path(sys.argv[1])
+udid, recorder = sys.argv[2:]
+
+def collect(name, command):
+    with (out / name).open("w") as log:
+        try:
+            result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=15)
+            print(name, "exit", result.returncode, flush=True)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(name, str(error), flush=True)
+
+collect("recorder-sample.log", ["sample", recorder, "1", "10", "-file", str(out / "recorder.sample.txt")])
+collect("memory.log", ["vm_stat"])
+collect("processes.log", ["ps", "-axo", "pid,ppid,%cpu,rss,command"])
+for line in (out / "processes.log").read_text().splitlines()[1:]:
+    fields = line.split(None, 4)
+    if len(fields) != 5:
+        continue
+    pid, _, _, _, command = fields
+    if command.endswith("/CoreSimulatorService") or (command.startswith("launchd_sim ") and f"/{udid}/" in command):
+        collect(f"process-{pid}-sample.log", ["sample", pid, "1", "10", "-file", str(out / f"process-{pid}.sample.txt")])
+collect("devices.json", ["xcrun", "simctl", "list", "devices", "booted", "--json"])
+collect("desktop.log", ["screencapture", "-x", str(out / "desktop.png")])
+collect("device-screenshot.log", ["xcrun", "simctl", "io", udid, "screenshot", "--type=png", str(out / "device.png")])
+PY
+}
 cleanup() {
   local exit_status=$?
   if [ -n "$REC" ]; then
@@ -70,10 +103,12 @@ READY_DEADLINE=$((SECONDS + 180))
 while ! grep -q 'Recording started' "$OUT/settings-interaction.log"; do
   if ! kill -0 "$REC" 2>/dev/null; then
     echo "Recorder exited before becoming ready." >&2
+    collect_recording_diagnostics || true
     exit 1
   fi
   if [ "$SECONDS" -ge "$READY_DEADLINE" ]; then
     echo "Recorder startup timed out after 180s." >&2
+    collect_recording_diagnostics || true
     exit 1
   fi
   sleep 0.2

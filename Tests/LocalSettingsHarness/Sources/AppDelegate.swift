@@ -13,10 +13,10 @@ final class Application: UIApplication {
         super.sendEvent(event)
         guard let touches = event.allTouches else { return }
         for touch in touches where touch.phase == .began || touch.phase == .ended || touch.phase == .cancelled {
-            NSLog("LOCAL_SETTINGS_TOUCH phase=%ld point=%@", touch.phase.rawValue, NSStringFromCGPoint(touch.location(in: touch.window)))
+            NSLog("LOCAL_SETTINGS_TOUCH phase=%ld point=%@", touch.phase.rawValue, NSCoder.string(for: touch.location(in: touch.window)))
             var view = touch.view
             while let current = view {
-                NSLog("LOCAL_SETTINGS_TOUCH view=%@ frame=%@ interactive=%d", NSStringFromClass(type(of: current)), NSStringFromCGRect(current.convert(current.bounds, to: touch.window)), current.isUserInteractionEnabled)
+                NSLog("LOCAL_SETTINGS_TOUCH view=%@ frame=%@ interactive=%d", NSStringFromClass(type(of: current)), NSCoder.string(for: current.convert(current.bounds, to: touch.window)), current.isUserInteractionEnabled)
                 if let control = current as? UISwitch {
                     NSLog("LOCAL_SETTINGS_TOUCH switch enabled=%d tracking=%d on=%d", control.isEnabled, control.isTracking, control.isOn)
                 }

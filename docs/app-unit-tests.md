@@ -28,8 +28,9 @@ Switch interactions use a stationary 100ms physical press at the native switch, 
 dragging, or direct preference writes. Touch timestamps and recognizer states are retained for failed interactions.
 The workflow explicitly presents its owned device in Xcode 27's Device Hub via `devices://device/open?id=<UDID>`;
 `simctl bootstatus` alone only waits for a headless boot, not a presented display.
-Recorder startup and shutdown are bounded, and forced recorder termination fails evidence capture. Phase markers
-and recorder errors remain in the job log. The UI step has a 25-minute deadline and uploads available evidence even
+Recorder startup is limited to five minutes; cold post-build initialization has exceeded three minutes. Shutdown
+is bounded, and forced recorder termination fails evidence capture. Phase markers and errors remain in the job log.
+The UI step has a 25-minute deadline and uploads available evidence even
 when cancelled; optional touch-log collection runs only after retaining test evidence and has a 30-second deadline.
 Startup failures retain native recorder/service stack samples, memory and process snapshots, booted-device state,
 and screenshots where available. Each diagnostic command has a 15-second deadline; diagnostics never turn a failed

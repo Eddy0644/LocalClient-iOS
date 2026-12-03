@@ -65,7 +65,7 @@ for line in (out / "processes.log").read_text().splitlines()[1:]:
     if len(fields) != 5:
         continue
     pid, _, _, _, command = fields
-    if command.endswith("/CoreSimulatorService") or (command.startswith("launchd_sim ") and f"/{udid}/" in command):
+    if command.endswith("/com.apple.CoreSimulator.CoreSimulatorService") or (command.startswith("launchd_sim ") and f"/{udid}/" in command):
         collect(f"process-{pid}-sample.log", ["sample", pid, "1", "10", "-file", str(out / f"process-{pid}.sample.txt")])
 collect("devices.json", ["xcrun", "simctl", "list", "devices", "booted", "--json"])
 collect("desktop.log", ["screencapture", "-x", str(out / "desktop.png")])
@@ -94,12 +94,14 @@ Child: Ghost Mode is the first visible switch. Its native trailing control chang
 Recording: simctl variable-rate real-time video, not resampled. Screenshot names and epoch timestamps are in runner.log for selecting navigation/toggle ranges with tools/animation_sheet.py.
 EOF
 cat "$OUT/expected-visual-invariants.log"
-echo "Starting simulator recording (180s readiness limit)."
+# Cold hosted runners have taken about 200s to initialize recording after compilation.
+READY_TIMEOUT=300
+echo "Starting simulator recording (${READY_TIMEOUT}s readiness limit)."
 date -u '+Recording requested at %Y-%m-%dT%H:%M:%SZ' > "$OUT/settings-interaction.log"
 python3 -c 'import time; print("record_request_epoch=" + str(time.time()))' >> "$OUT/settings-interaction.log"
 xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/settings-interaction.mp4" >> "$OUT/settings-interaction.log" 2>&1 &
 REC=$!
-READY_DEADLINE=$((SECONDS + 180))
+READY_DEADLINE=$((SECONDS + READY_TIMEOUT))
 while ! grep -q 'Recording started' "$OUT/settings-interaction.log"; do
   if ! kill -0 "$REC" 2>/dev/null; then
     echo "Recorder exited before becoming ready." >&2
@@ -107,7 +109,7 @@ while ! grep -q 'Recording started' "$OUT/settings-interaction.log"; do
     exit 1
   fi
   if [ "$SECONDS" -ge "$READY_DEADLINE" ]; then
-    echo "Recorder startup timed out after 180s." >&2
+    echo "Recorder startup timed out after ${READY_TIMEOUT}s." >&2
     collect_recording_diagnostics || true
     exit 1
   fi

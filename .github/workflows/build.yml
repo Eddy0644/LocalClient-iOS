@@ -100,6 +100,7 @@ jobs:
 
       - name: Check settings surface
         id: settings_surface
+        timeout-minutes: 25
         shell: bash
         run: |
           set -euo pipefail
@@ -118,7 +119,7 @@ jobs:
 
       - name: Upload settings proof
         uses: actions/upload-artifact@v4
-        if: always() && (steps.settings_surface.outcome == 'success' || steps.settings_surface.outcome == 'failure')
+        if: always() && (steps.settings_surface.outcome == 'success' || steps.settings_surface.outcome == 'failure' || steps.settings_surface.outcome == 'cancelled')
         with:
           name: local-settings-proof-${{ github.run_number }}
           path: ${{ runner.temp }}/local-settings-proof

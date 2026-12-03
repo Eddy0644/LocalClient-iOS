@@ -12,14 +12,46 @@ mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 STAGE=$(mktemp -d)
 REC=""
+stop_recording() {
+  local pid="$REC" status=0 deadline
+  kill -INT "$pid" 2>/dev/null || true
+  deadline=$((SECONDS + 15))
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "Recorder did not stop after SIGINT; sending SIGTERM." >&2
+      status=1
+      kill -TERM "$pid" 2>/dev/null || true
+      break
+    fi
+    sleep 0.2
+  done
+  deadline=$((SECONDS + 5))
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "Recorder did not stop after SIGTERM; sending SIGKILL." >&2
+      status=1
+      kill -KILL "$pid" 2>/dev/null || true
+      break
+    fi
+    sleep 0.2
+  done
+  wait "$pid" || status=1
+  REC=""
+  return "$status"
+}
 cleanup() {
+  local exit_status=$?
   if [ -n "$REC" ]; then
-    kill -INT "$REC" 2>/dev/null || true
-    wait "$REC" || true
+    stop_recording || true
+  fi
+  if [ "$exit_status" -ne 0 ] && [ -f "$OUT/settings-interaction.log" ]; then
+    cat "$OUT/settings-interaction.log" >&2 || true
   fi
   rm -rf "$STAGE"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 cat > "$OUT/expected-visual-invariants.log" <<'EOF'
 Evidence scope: loginless fixture data rendered by the exact production Privacy & Security entries/item builders, then the production Local Privacy controller with production account-local storage in an isolated harness bundle. This is not an authenticated account test; native peer selection/account-backed destinations are not exercised. Local labels use built-in EN/ZH translations; upstream parent labels use the bundled English fallback.
@@ -29,29 +61,35 @@ Child: Ghost Mode is the first visible switch. Its native trailing control chang
 Recording: simctl variable-rate real-time video, not resampled. Screenshot names and epoch timestamps are in runner.log for selecting navigation/toggle ranges with tools/animation_sheet.py.
 EOF
 cat "$OUT/expected-visual-invariants.log"
+echo "Starting simulator recording (180s readiness limit)."
 date -u '+Recording requested at %Y-%m-%dT%H:%M:%SZ' > "$OUT/settings-interaction.log"
 python3 -c 'import time; print("record_request_epoch=" + str(time.time()))' >> "$OUT/settings-interaction.log"
 xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/settings-interaction.mp4" >> "$OUT/settings-interaction.log" 2>&1 &
 REC=$!
-for ATTEMPT in {1..100}; do
-  if grep -q 'Recording started' "$OUT/settings-interaction.log"; then break; fi
-  sleep 0.1
+READY_DEADLINE=$((SECONDS + 180))
+while ! grep -q 'Recording started' "$OUT/settings-interaction.log"; do
+  if ! kill -0 "$REC" 2>/dev/null; then
+    echo "Recorder exited before becoming ready." >&2
+    exit 1
+  fi
+  if [ "$SECONDS" -ge "$READY_DEADLINE" ]; then
+    echo "Recorder startup timed out after 180s." >&2
+    exit 1
+  fi
+  sleep 0.2
 done
-grep -q 'Recording started' "$OUT/settings-interaction.log"
 python3 -c 'import time; print("record_ready_epoch=" + str(time.time()))' >> "$OUT/settings-interaction.log"
+echo "Recording ready; starting the native UI test."
 
 set +e
 "$@" 2>&1 | tee "$OUT/ui-test.log"
 STATUS=${PIPESTATUS[0]}
 set -e
-kill -INT "$REC"
-wait "$REC"
-REC=""
-
-if [ "$STATUS" -ne 0 ]; then
-  xcrun simctl spawn "$UDID" log show --last 15m --style compact \
-    --predicate 'eventMessage BEGINSWITH "LOCAL_SETTINGS_TOUCH"' > "$OUT/touch-events.log" 2>&1 || true
+echo "Native UI test exited with status $STATUS; stopping recording."
+if ! stop_recording; then
+  if [ "$STATUS" -eq 0 ]; then STATUS=1; fi
 fi
+echo "Recording stopped; exporting native test evidence."
 
 # Bazel places the runner's xcresult in undeclared outputs, either loose or in outputs.zip.
 TEST_LOGS="bazel-testlogs/Tests/LocalSettingsHarness/LocalSettingsUITests"
@@ -90,5 +128,12 @@ done < "$STAGE/results.list"
 if [ "$IMAGE_COUNT" -eq 0 ]; then
   echo "No screenshot attachments exported from UI target xcresults; screenshot evidence is missing." | tee -a "$OUT/attachment-export.log" >&2
   if [ "$STATUS" -eq 0 ]; then STATUS=1; fi
+fi
+if [ "$STATUS" -ne 0 ]; then
+  # Optional unified-log collection must not prevent the xcresult and screenshots from being retained.
+  echo "Collecting native touch logs (30s limit)."
+  python3 -c 'import subprocess, sys; subprocess.run(sys.argv[1:], check=True, timeout=30)' \
+    xcrun simctl spawn "$UDID" log show --last 15m --style compact \
+    --predicate 'eventMessage BEGINSWITH "LOCAL_SETTINGS_TOUCH"' > "$OUT/touch-events.log" 2>&1 || true
 fi
 exit "$STATUS"

@@ -24,6 +24,9 @@ settings rendering is not evidence of an authenticated account or an iOS 15 devi
 The exporter works on a writable copy of Bazel's read-only xcresult, retaining the original test failure status.
 Failed runs preserve the result bundle, accessibility tap coordinates, and native touch-routing diagnostics; these
 observations do not change the switch or write preferences on the test's behalf.
+Recorder startup and shutdown are bounded, and forced recorder termination fails evidence capture. Phase markers
+and recorder errors remain in the job log. The UI step has a 25-minute deadline and uploads available evidence even
+when cancelled; optional touch-log collection runs only after retaining test evidence and has a 30-second deadline.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

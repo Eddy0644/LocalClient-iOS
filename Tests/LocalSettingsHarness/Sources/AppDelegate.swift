@@ -13,7 +13,10 @@ final class Application: UIApplication {
         super.sendEvent(event)
         guard let touches = event.allTouches else { return }
         for touch in touches where touch.phase == .began || touch.phase == .ended || touch.phase == .cancelled {
-            NSLog("LOCAL_SETTINGS_TOUCH phase=%ld point=%@", touch.phase.rawValue, NSCoder.string(for: touch.location(in: touch.window)))
+            NSLog("LOCAL_SETTINGS_TOUCH phase=%ld timestamp=%.6f point=%@", touch.phase.rawValue, touch.timestamp, NSCoder.string(for: touch.location(in: touch.window)))
+            for recognizer in touch.gestureRecognizers ?? [] {
+                NSLog("LOCAL_SETTINGS_TOUCH recognizer=%@ state=%ld delaysBegan=%d cancelsTouches=%d", NSStringFromClass(type(of: recognizer)), recognizer.state.rawValue, recognizer.delaysTouchesBegan, recognizer.cancelsTouchesInView)
+            }
             var view = touch.view
             while let current = view {
                 NSLog("LOCAL_SETTINGS_TOUCH view=%@ frame=%@ interactive=%d", NSStringFromClass(type(of: current)), NSCoder.string(for: current.convert(current.bounds, to: touch.window)), current.isUserInteractionEnabled)

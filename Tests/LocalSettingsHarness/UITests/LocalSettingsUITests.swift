@@ -104,7 +104,8 @@ final class LocalSettingsUITests: XCTestCase {
             .withOffset(CGVector(dx: -40.0, dy: 0.0))
         print("LOCAL_SETTINGS_TAP frame=\(control.frame) point=\(coordinate.screenPoint) target=\(value)")
         print(control.debugDescription)
-        coordinate.tap()
+        // Keep a physical tap down for 100ms instead of XCUICoordinate.tap's roughly 10ms pulse.
+        coordinate.press(forDuration: 0.1)
         print("LOCAL_SETTINGS_AFTER_TAP \(control.debugDescription)")
         self.capture(XCUIApplication(), name: "ghost-tap-to-\(value)")
         let changed = NSPredicate(format: "value == %@", value)

@@ -10,6 +10,7 @@ private typealias SignalKitTimer = SwiftSignalKit.Timer
 private final class AccountPresenceManagerImpl {
     private let queue: Queue
     private let network: Network
+    private let onlineRefreshInterval: Double
     let isPerformingUpdate = ValuePromise<Bool>(false, ignoreRepeated: true)
     
     private var shouldKeepOnlinePresenceDisposable: Disposable?
@@ -18,11 +19,21 @@ private final class AccountPresenceManagerImpl {
     
     private var wasOnline: Bool = false
     
-    init(queue: Queue, shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network) {
+    init(queue: Queue, accountPeerId: PeerId, shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network, settings: LocalPrivacySettings, onlineRefreshInterval: Double) {
         self.queue = queue
         self.network = network
+        self.onlineRefreshInterval = onlineRefreshInterval
         
-        self.shouldKeepOnlinePresenceDisposable = (shouldKeepOnlinePresence
+        // Gate only this consumer: state sync, qts acknowledgements and wakeups still need the
+        // account's actual foreground signal. combineLatest also prevents an initial online RPC
+        // before this account's persisted preference has been read.
+        self.shouldKeepOnlinePresenceDisposable = (combineLatest(
+            shouldKeepOnlinePresence,
+            settings.signal(accountPeerId: accountPeerId) |> map { $0.ghostMode } |> distinctUntilChanged
+        )
+        |> map { shouldKeepOnlinePresence, ghostMode in
+            return shouldKeepOnlinePresence && !ghostMode
+        }
         |> distinctUntilChanged
         |> deliverOn(self.queue)).start(next: { [weak self] value in
             guard let `self` = self else {
@@ -45,8 +56,8 @@ private final class AccountPresenceManagerImpl {
     private func updatePresence(_ isOnline: Bool) {
         let request: Signal<Api.Bool, MTRpcError>
         if isOnline {
-            let timer = SignalKitTimer(timeout: 30.0, repeat: false, completion: { [weak self] in
-                guard let strongSelf = self else {
+            let timer = SignalKitTimer(timeout: self.onlineRefreshInterval, repeat: false, completion: { [weak self] in
+                guard let strongSelf = self, strongSelf.wasOnline else {
                     return
                 }
                 strongSelf.updatePresence(true)
@@ -74,13 +85,15 @@ private final class AccountPresenceManagerImpl {
 }
 
 final class AccountPresenceManager {
-    private let queue = Queue()
+    private let queue: Queue
     private let impl: QueueLocalObject<AccountPresenceManagerImpl>
     
-    init(shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network) {
-        let queue = self.queue
+    // Internal queue/interval injection lets the real manager's cancellation and heartbeat be
+    // tested without waiting for the production 30-second refresh.
+    init(accountPeerId: PeerId, shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network, settings: LocalPrivacySettings = .shared, queue: Queue = Queue(), onlineRefreshInterval: Double = 30.0) {
+        self.queue = queue
         self.impl = QueueLocalObject(queue: self.queue, generate: {
-            return AccountPresenceManagerImpl(queue: queue, shouldKeepOnlinePresence: shouldKeepOnlinePresence, network: network)
+            return AccountPresenceManagerImpl(queue: queue, accountPeerId: accountPeerId, shouldKeepOnlinePresence: shouldKeepOnlinePresence, network: network, settings: settings, onlineRefreshInterval: onlineRefreshInterval)
         })
     }
     

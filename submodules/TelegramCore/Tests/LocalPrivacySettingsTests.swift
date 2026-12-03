@@ -82,7 +82,10 @@ final class LocalPrivacySettingsTests: XCTestCase {
         var values: [LocalPrivacyPreferences] = []
         let first = settings.signal(accountPeerId: self.accountId).start(next: { value in
             if value.hideOwnPremium && !value.hideWhen {
-                settings.update(accountPeerId: self.accountId) { $0.hideWhen = true }
+                settings.update(accountPeerId: self.accountId) {
+                    $0.hideWhen = true
+                    $0.ghostMode = true
+                }
             }
         })
         let second = settings.signal(accountPeerId: self.accountId).start(next: { values.append($0) })
@@ -94,8 +97,12 @@ final class LocalPrivacySettingsTests: XCTestCase {
         XCTAssertEqual(values.count, 3)
         XCTAssertFalse(values[1].hideWhen)
         XCTAssertTrue(values[2].hideWhen)
+        XCTAssertFalse(values[1].ghostMode)
+        XCTAssertTrue(values[2].ghostMode)
+        let expected = LocalPrivacyPreferences(hideOwnPremium: true, hideWhen: true, ghostMode: true, approximatePeerIds: [self.peerId])
+        XCTAssertEqual(settings.current(accountPeerId: self.accountId), expected)
         XCTAssertEqual(settings.current(accountPeerId: self.otherAccountId), LocalPrivacyPreferences())
-        XCTAssertEqual(LocalPrivacySettings(defaults: defaults).current(accountPeerId: self.accountId), settings.current(accountPeerId: self.accountId))
+        XCTAssertEqual(LocalPrivacySettings(defaults: defaults).current(accountPeerId: self.accountId), expected)
         settings.update(accountPeerId: self.accountId) { $0 = LocalPrivacyPreferences() }
         XCTAssertEqual(LocalPrivacySettings(defaults: defaults).current(accountPeerId: self.accountId), LocalPrivacyPreferences())
     }
@@ -119,9 +126,28 @@ final class LocalPrivacySettingsTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set([
             "hideOwnPremium": "invalid",
+            "suppressProactiveOnlineStatus": "invalid",
             "approximatePeerIds": ["invalid", "-1", String(Int64.max), String(self.peerId.toInt64())]
         ] as [String: Any], forKey: "localPrivacy.v1.\(self.accountId.toInt64())")
         XCTAssertEqual(LocalPrivacySettings(defaults: defaults).current(accountPeerId: self.accountId), LocalPrivacyPreferences(approximatePeerIds: [self.peerId]))
+    }
+
+    func testOlderPreferencesKeepValuesWithoutEnablingLegacyGhostMode() throws {
+        let suite = "LocalPrivacySettingsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "ghostMode")
+        defaults.set([
+            "hideOwnPremium": true,
+            "hideWhen": true,
+            "ghostMode": true,
+            "approximatePeerIds": [String(self.peerId.toInt64())]
+        ] as [String: Any], forKey: "localPrivacy.v1.\(self.accountId.toInt64())")
+        let settings = LocalPrivacySettings(defaults: defaults)
+        XCTAssertEqual(settings.current(accountPeerId: self.accountId), LocalPrivacyPreferences(hideOwnPremium: true, hideWhen: true, approximatePeerIds: [self.peerId]))
+        settings.update(accountPeerId: self.accountId) { $0.ghostMode = true }
+        XCTAssertTrue(LocalPrivacySettings(defaults: defaults).current(accountPeerId: self.accountId).ghostMode)
+        XCTAssertFalse(LocalPrivacySettings(defaults: defaults).current(accountPeerId: self.otherAccountId).ghostMode)
     }
 
     func testScopedModelsPreserveRawEncodingAndAreImmediatelyReversible() throws {

@@ -2,15 +2,18 @@ import Foundation
 import Postbox
 import SwiftSignalKit
 
-/// Device-local presentation preferences. These never change Telegram's server-side privacy or subscription state.
+/// Account-local privacy and presentation preferences. These never change server privacy rules or subscriptions.
 public struct LocalPrivacyPreferences: Equatable {
     public var hideOwnPremium: Bool
     public var hideWhen: Bool
+    /// Suppresses only proactive online-status updates, not activity caused by normal account traffic.
+    public var ghostMode: Bool
     public var approximatePeerIds: Set<EnginePeer.Id>
 
-    public init(hideOwnPremium: Bool = false, hideWhen: Bool = false, approximatePeerIds: Set<EnginePeer.Id> = []) {
+    public init(hideOwnPremium: Bool = false, hideWhen: Bool = false, ghostMode: Bool = false, approximatePeerIds: Set<EnginePeer.Id> = []) {
         self.hideOwnPremium = hideOwnPremium
         self.hideWhen = hideWhen
+        self.ghostMode = ghostMode
         self.approximatePeerIds = approximatePeerIds
     }
 }
@@ -65,6 +68,8 @@ public final class LocalPrivacySettings {
         let entry = Entry(LocalPrivacyPreferences(
             hideOwnPremium: stored["hideOwnPremium"] as? Bool ?? false,
             hideWhen: stored["hideWhen"] as? Bool ?? false,
+            // This deliberately does not import legacy, broader Ghost Mode preferences.
+            ghostMode: stored["suppressProactiveOnlineStatus"] as? Bool ?? false,
             approximatePeerIds: Set(ids)
         ))
         self.entries[id] = entry
@@ -91,6 +96,7 @@ public final class LocalPrivacySettings {
         self.defaults.set([
             "hideOwnPremium": value.hideOwnPremium,
             "hideWhen": value.hideWhen,
+            "suppressProactiveOnlineStatus": value.ghostMode,
             "approximatePeerIds": value.approximatePeerIds.map { String($0.toInt64()) }.sorted()
         ] as [String: Any], forKey: self.key(accountPeerId))
         entry.pendingValue = value

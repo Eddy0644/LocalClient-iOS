@@ -4,7 +4,7 @@ import TelegramPresentationData
 /// Built-in translations for client-only settings, independent of downloaded language packs.
 public struct LocalSettingsStrings: Equatable {
     public enum Key: CaseIterable {
-        case back, localPrivacyTitle, hideOwnPremium, premiumInfo, hideWhen, whenInfo
+        case back, localPrivacyTitle, ghostMode, ghostInfo, hideOwnPremium, premiumInfo, hideWhen, whenInfo
         case approximatePeers, presenceInfo, localInfo, peerSearchPlaceholder
     }
 
@@ -24,6 +24,10 @@ public struct LocalSettingsStrings: Equatable {
             return self.isChinese ? "返回" : "Back"
         case .localPrivacyTitle:
             return self.isChinese ? "本机隐私" : "Local Privacy"
+        case .ghostMode:
+            return self.isChinese ? "隐身模式" : "Ghost Mode"
+        case .ghostInfo:
+            return self.isChinese ? "仅停止这台设备为当前账户主动上报在线状态，开关立即生效。消息、正在输入和已读行为不受影响，仍可能暴露活动，或显示“在线”／“刚刚”。不保证绝对隐身。" : "Stops only this device’s proactive online status reports for this account. Applies immediately. Messages, typing, and reads are unchanged and can still reveal activity or show “online” / “just now”. Does not guarantee invisibility."
         case .hideOwnPremium:
             return self.isChinese ? "隐藏本账户 Premium" : "Hide My Premium"
         case .premiumInfo:
@@ -37,7 +41,7 @@ public struct LocalSettingsStrings: Equatable {
         case .presenceInfo:
             return self.isChinese ? "仅在本机把所选用户的在线时间显示为“最近”“一周内”“一月内”或“很久以前”。消息、已读等活动仍会让其短暂显示在线（约 30 秒），随后恢复模糊状态。可搜索已有私聊（包括非联系人），移除已选用户或清空后点按完成，恢复正常显示。取消不会保存更改。" : "On this device only, show selected users’ last seen as “recently”, “within a week”, “within a month”, or “a long time ago”. Messages, read receipts, and other activity can still show them online briefly (about 30 seconds), then approximate status returns. Search existing private chats, including non-contacts. Remove users or clear the selection and tap Done to restore normal display. Cancel discards changes."
         case .localInfo:
-            return self.isChinese ? "这些选项仅保存于本机，按当前 Telegram 账户独立生效，不上传或同步，不会更改 Telegram 隐私或订阅状态。关闭开关或清空用户列表即可还原。修改后请完全退出并重新打开应用，使所有已缓存页面生效。" : "These options are stored only on this device, separately for each Telegram account. They are not uploaded or synced and do not change Telegram privacy or subscription settings. Turn off the switches or clear the user list to restore defaults. Fully close and reopen the app after changes to refresh all cached screens."
+            return self.isChinese ? "这些选项仅保存于本机，按当前 Telegram 账户独立生效，不上传或同步，不会更改 Telegram 隐私或订阅状态。关闭开关或清空用户列表即可还原。Premium 和在线时间的显示更改可能需要重启应用来刷新已缓存页面；隐身模式无需重启。" : "These options are stored only on this device, separately for each Telegram account. They are not uploaded or synced and do not change Telegram privacy or subscription settings. Turn off the switches or clear the user list to restore defaults. Premium and last-seen display changes may require an app restart to refresh cached screens; Ghost Mode does not."
         case .peerSearchPlaceholder:
             return self.isChinese ? "搜索用户或私聊" : "Search Users or Private Chats"
         }

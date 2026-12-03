@@ -30,6 +30,8 @@ jobs:
         run: |
           XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
           sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          BAZEL_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["bazel"].split(":")[0])')
+          echo "BAZEL_BINARY=$GITHUB_WORKSPACE/build-input/bazel-$BAZEL_VERSION-darwin-arm64" >> "$GITHUB_ENV"
           xcodebuild -version
           df -h .
 
@@ -71,6 +73,60 @@ jobs:
             --codesigningInformationPath=build-input/codesigning \
             --target=//submodules/SettingsUI:SettingsUITests \
             --testFilter=LocalSettingsStringsTests 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Build settings test host
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="$RUNNER_TEMP/bazel" build \
+            --configurationPath=build-input/ci-configuration.json \
+            --codesigningInformationPath=build-input/codesigning \
+            --configuration=debug_sim_arm64 --buildNumber=10000 \
+            --target=//Tests/LocalSettingsHarness:LocalSettingsUITests 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Prepare settings simulator
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Keep compiled products, but release compiler workers before booting UIKit.
+          "$BAZEL_BINARY" --output_user_root="$RUNNER_TEMP/bazel" shutdown
+          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          printf 'test --test_arg=--destination=platform=ios_simulator,id=%s\n' "$DEVICE" >> build-input/ci.bazelrc
+
+      - name: Check settings surface
+        id: settings_surface
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash build-system/capture_local_settings.sh "$RUNNER_TEMP/local-settings-proof" "$CI_SIMULATOR_UDID" -- \
+            python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
+            --configurationPath=build-input/ci-configuration.json \
+            --codesigningInformationPath=build-input/codesigning \
+            --target=//Tests/LocalSettingsHarness:LocalSettingsUITests 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Release settings simulator
+        if: always() && env.CI_SIMULATOR_UDID != ''
+        run: |
+          xcrun simctl shutdown "$CI_SIMULATOR_UDID" || true
+          xcrun simctl delete "$CI_SIMULATOR_UDID"
+
+      - name: Upload settings proof
+        uses: actions/upload-artifact@v4
+        if: always() && (steps.settings_surface.outcome == 'success' || steps.settings_surface.outcome == 'failure')
+        with:
+          name: local-settings-proof-${{ github.run_number }}
+          path: ${{ runner.temp }}/local-settings-proof
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Clean simulator outputs
+        run: |
           # Simulator objects are not reusable by the device build; reclaim only our build outputs.
           python3 build-system/Make/Make.py --bazelUserRoot="$RUNNER_TEMP/bazel" clean
 
@@ -85,7 +141,7 @@ jobs:
             --codesigningInformationPath=build-input/codesigning \
             --configuration=release_arm64 \
             --buildNumber="$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/build.log"
-          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/tg3LocalClient.ipa
+          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/tg4LocalClient.ipa
 
       - uses: actions/upload-artifact@v4
         with:

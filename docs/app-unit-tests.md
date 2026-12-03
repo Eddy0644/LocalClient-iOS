@@ -5,11 +5,22 @@ with `Make.py test --target <label>` (root `CLAUDE.md`, "Running tests").
 
 `//submodules/TelegramCore:LocalPrivacySettingsTests` covers local presentation policy without altering raw server
 state or actual Premium messaging rights, including activity delivered through the real state-replay/Postbox path.
+It also exercises the real account presence manager's narrowly scoped Ghost Mode: persisted startup, live toggles,
+foreground/background changes, account isolation, and cancellation of online requests and refreshes. Ghost Mode
+does not change the account's foreground signal or intercept general network requests.
 `//submodules/TelegramStringFormatting:TelegramStringFormattingTests`, filtered to `PresenceActivityTests`, covers
 the resulting online window and refresh deadlines without constructing app strings.
 `//submodules/SettingsUI:SettingsUITests`, filtered to
 `LocalSettingsStringsTests`, covers the built-in Chinese/English language selection and peer-count forms.
 These targets use the iPhone 17 / iOS 27.0 runner. They do not prove an authenticated Contacts screen or device launch.
+
+`//Tests/LocalSettingsHarness:LocalSettingsUITests` uses an isolated loginless app with the production settings
+renderers and local preference store. The CI wrapper `build-system/capture_local_settings.sh` records the owned
+simulator at its native variable frame rate during the test and preserves visual evidence in the
+`local-settings-proof-<run>` artifact. Evaluate the recorded frames, not just the test result: the Local Privacy entry
+should be visible without scrolling, opening and closing the page should not clip or duplicate rows, and the Ghost
+Mode switch should remain visible and update immediately in English/Chinese and light/dark appearances. Fixture
+settings rendering is not evidence of an authenticated account or an iOS 15 device launch.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

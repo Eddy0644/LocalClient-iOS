@@ -7,11 +7,13 @@ import ItemListUI
 import AccountContext
 
 private final class LocalPrivacyControllerArguments {
+    let updateGhostMode: (Bool) -> Void
     let updateHideOwnPremium: (Bool) -> Void
     let updateHideWhen: (Bool) -> Void
-    let selectPeers: () -> Void
+    let selectPeers: (() -> Void)?
 
-    init(updateHideOwnPremium: @escaping (Bool) -> Void, updateHideWhen: @escaping (Bool) -> Void, selectPeers: @escaping () -> Void) {
+    init(updateGhostMode: @escaping (Bool) -> Void, updateHideOwnPremium: @escaping (Bool) -> Void, updateHideWhen: @escaping (Bool) -> Void, selectPeers: (() -> Void)?) {
+        self.updateGhostMode = updateGhostMode
         self.updateHideOwnPremium = updateHideOwnPremium
         self.updateHideWhen = updateHideWhen
         self.selectPeers = selectPeers
@@ -19,6 +21,8 @@ private final class LocalPrivacyControllerArguments {
 }
 
 private enum LocalPrivacyEntry: ItemListNodeEntry {
+    case ghostMode(PresentationTheme, String, Bool)
+    case ghostInfo(PresentationTheme, String)
     case hideOwnPremium(PresentationTheme, String, Bool)
     case premiumInfo(PresentationTheme, String)
     case hideWhen(PresentationTheme, String, Bool)
@@ -29,44 +33,52 @@ private enum LocalPrivacyEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case .hideOwnPremium, .premiumInfo:
+        case .ghostMode, .ghostInfo:
             return 0
-        case .hideWhen, .whenInfo:
+        case .hideOwnPremium, .premiumInfo:
             return 1
-        case .approximatePeers, .presenceInfo:
+        case .hideWhen, .whenInfo:
             return 2
-        case .localInfo:
+        case .approximatePeers, .presenceInfo:
             return 3
+        case .localInfo:
+            return 4
         }
     }
 
     var stableId: Int32 {
         switch self {
-        case .hideOwnPremium:
+        case .ghostMode:
             return 0
-        case .premiumInfo:
+        case .ghostInfo:
             return 1
-        case .hideWhen:
+        case .hideOwnPremium:
             return 2
-        case .whenInfo:
+        case .premiumInfo:
             return 3
-        case .approximatePeers:
+        case .hideWhen:
             return 4
-        case .presenceInfo:
+        case .whenInfo:
             return 5
-        case .localInfo:
+        case .approximatePeers:
             return 6
+        case .presenceInfo:
+            return 7
+        case .localInfo:
+            return 8
         }
     }
 
     static func ==(lhs: LocalPrivacyEntry, rhs: LocalPrivacyEntry) -> Bool {
         switch (lhs, rhs) {
-        case let (.hideOwnPremium(lhsTheme, lhsText, lhsValue), .hideOwnPremium(rhsTheme, rhsText, rhsValue)),
+        case let (.ghostMode(lhsTheme, lhsText, lhsValue), .ghostMode(rhsTheme, rhsText, rhsValue)),
+             let (.hideOwnPremium(lhsTheme, lhsText, lhsValue), .hideOwnPremium(rhsTheme, rhsText, rhsValue)),
              let (.hideWhen(lhsTheme, lhsText, lhsValue), .hideWhen(rhsTheme, rhsText, rhsValue)):
             return lhsTheme === rhsTheme && lhsText == rhsText && lhsValue == rhsValue
         case let (.approximatePeers(lhsTheme, lhsText, lhsCount), .approximatePeers(rhsTheme, rhsText, rhsCount)):
             return lhsTheme === rhsTheme && lhsText == rhsText && lhsCount == rhsCount
-        case let (.premiumInfo(lhsTheme, lhsText), .premiumInfo(rhsTheme, rhsText)),
+        case let (.ghostInfo(lhsTheme, lhsText), .ghostInfo(rhsTheme, rhsText)),
+             let (.premiumInfo(lhsTheme, lhsText), .premiumInfo(rhsTheme, rhsText)),
              let (.whenInfo(lhsTheme, lhsText), .whenInfo(rhsTheme, rhsText)),
              let (.presenceInfo(lhsTheme, lhsText), .presenceInfo(rhsTheme, rhsText)),
              let (.localInfo(lhsTheme, lhsText), .localInfo(rhsTheme, rhsText)):
@@ -83,13 +95,15 @@ private enum LocalPrivacyEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! LocalPrivacyControllerArguments
         switch self {
+        case let .ghostMode(_, text, value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: arguments.updateGhostMode)
         case let .hideOwnPremium(_, text, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: arguments.updateHideOwnPremium)
         case let .hideWhen(_, text, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: arguments.updateHideWhen)
         case let .approximatePeers(_, text, count):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text, label: count, sectionId: self.section, style: .blocks, action: arguments.selectPeers)
-        case let .premiumInfo(_, text), let .whenInfo(_, text), let .presenceInfo(_, text), let .localInfo(_, text):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text, enabled: arguments.selectPeers != nil, label: count, sectionId: self.section, style: .blocks, action: arguments.selectPeers)
+        case let .ghostInfo(_, text), let .premiumInfo(_, text), let .whenInfo(_, text), let .presenceInfo(_, text), let .localInfo(_, text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         }
     }
@@ -100,6 +114,40 @@ private func localPrivacyPeerIsSelectable(_ peer: EnginePeer, accountPeerId: Eng
         return false
     }
     return true
+}
+
+/// Shares the production entries and native controller with account-free visual hosts.
+/// Peer selection is disabled when no authenticated selector is available.
+func localPrivacySettingsController(
+    presentationData: ItemListPresentationData,
+    updatedPresentationData: Signal<ItemListPresentationData, NoError>,
+    preferences: Signal<LocalPrivacyPreferences, NoError>,
+    updateGhostMode: @escaping (Bool) -> Void,
+    updateHideOwnPremium: @escaping (Bool) -> Void,
+    updateHideWhen: @escaping (Bool) -> Void,
+    selectPeers: (() -> Void)?
+) -> ItemListController {
+    let arguments = LocalPrivacyControllerArguments(updateGhostMode: updateGhostMode, updateHideOwnPremium: updateHideOwnPremium, updateHideWhen: updateHideWhen, selectPeers: selectPeers)
+    let state = combineLatest(updatedPresentationData, preferences)
+    |> deliverOnMainQueue
+    |> map { presentationData, preferences -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let strings = LocalSettingsStrings(strings: presentationData.strings)
+        let entries: [LocalPrivacyEntry] = [
+            .ghostMode(presentationData.theme, strings[.ghostMode], preferences.ghostMode),
+            .ghostInfo(presentationData.theme, strings[.ghostInfo]),
+            .hideOwnPremium(presentationData.theme, strings[.hideOwnPremium], preferences.hideOwnPremium),
+            .premiumInfo(presentationData.theme, strings[.premiumInfo]),
+            .hideWhen(presentationData.theme, strings[.hideWhen], preferences.hideWhen),
+            .whenInfo(presentationData.theme, strings[.whenInfo]),
+            .approximatePeers(presentationData.theme, strings[.approximatePeers], strings.userCount(preferences.approximatePeerIds.count)),
+            .presenceInfo(presentationData.theme, strings[.presenceInfo]),
+            .localInfo(presentationData.theme, strings[.localInfo])
+        ]
+        let controllerState = ItemListControllerState(presentationData: presentationData, title: .text(strings[.localPrivacyTitle]), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: strings[.back]), animateChanges: false)
+        let listState = ItemListNodeState(presentationData: presentationData, entries: entries, style: .blocks, animateChanges: false)
+        return (controllerState, (listState, arguments))
+    }
+    return ItemListController(presentationData: presentationData, updatedPresentationData: updatedPresentationData, state: state, tabBarItem: nil)
 }
 
 func localPrivacySettingsController(context: AccountContext) -> ViewController {
@@ -113,7 +161,11 @@ func localPrivacySettingsController(context: AccountContext) -> ViewController {
 
     var presentControllerImpl: ((ViewController) -> Void)?
 
-    let arguments = LocalPrivacyControllerArguments(updateHideOwnPremium: { value in
+    let controller = localPrivacySettingsController(presentationData: ItemListPresentationData(context.sharedContext.currentPresentationData.with { $0 }), updatedPresentationData: context.sharedContext.presentationData |> map(ItemListPresentationData.init), preferences: settings.signal(accountPeerId: accountPeerId) |> afterDisposed {
+        actionsDisposable.dispose()
+    }, updateGhostMode: { value in
+        settings.update(accountPeerId: accountPeerId) { $0.ghostMode = value }
+    }, updateHideOwnPremium: { value in
         settings.update(accountPeerId: accountPeerId) { $0.hideOwnPremium = value }
     }, updateHideWhen: { value in
         settings.update(accountPeerId: accountPeerId) { $0.hideWhen = value }
@@ -173,28 +225,6 @@ func localPrivacySettingsController(context: AccountContext) -> ViewController {
         presentControllerImpl?(selector)
     })
 
-    let updatedPresentationData = context.sharedContext.presentationData |> map(ItemListPresentationData.init)
-    let preferences = settings.signal(accountPeerId: accountPeerId) |> afterDisposed {
-        actionsDisposable.dispose()
-    }
-    let state = combineLatest(updatedPresentationData, preferences)
-    |> deliverOnMainQueue
-    |> map { presentationData, preferences -> (ItemListControllerState, (ItemListNodeState, Any)) in
-        let strings = LocalSettingsStrings(strings: presentationData.strings)
-        let entries: [LocalPrivacyEntry] = [
-            .hideOwnPremium(presentationData.theme, strings[.hideOwnPremium], preferences.hideOwnPremium),
-            .premiumInfo(presentationData.theme, strings[.premiumInfo]),
-            .hideWhen(presentationData.theme, strings[.hideWhen], preferences.hideWhen),
-            .whenInfo(presentationData.theme, strings[.whenInfo]),
-            .approximatePeers(presentationData.theme, strings[.approximatePeers], strings.userCount(preferences.approximatePeerIds.count)),
-            .presenceInfo(presentationData.theme, strings[.presenceInfo]),
-            .localInfo(presentationData.theme, strings[.localInfo])
-        ]
-        let controllerState = ItemListControllerState(presentationData: presentationData, title: .text(strings[.localPrivacyTitle]), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: strings[.back]), animateChanges: false)
-        let listState = ItemListNodeState(presentationData: presentationData, entries: entries, style: .blocks, animateChanges: false)
-        return (controllerState, (listState, arguments))
-    }
-    let controller = ItemListController(presentationData: ItemListPresentationData(context.sharedContext.currentPresentationData.with { $0 }), updatedPresentationData: updatedPresentationData, state: state, tabBarItem: nil)
     presentControllerImpl = { [weak controller] selector in
         controller?.present(selector, in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
     }

@@ -78,6 +78,7 @@ swift_library(
     name = "LocalPrivacySettingsTestsLib",
     testonly = True,
     srcs = [
+        "Tests/AccountPresenceManagerTests.swift",
         "Tests/LocalPrivacySettingsTests.swift",
         "Tests/LocalPresenceReplayTests.swift",
         "Tests/StateSync/StateSyncFixture.swift",

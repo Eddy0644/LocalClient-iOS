@@ -33,6 +33,7 @@ jobs:
           BAZEL_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["bazel"].split(":")[0])')
           echo "BAZEL_BINARY=$GITHUB_WORKSPACE/build-input/bazel-$BAZEL_VERSION-darwin-arm64" >> "$GITHUB_ENV"
           xcodebuild -version
+          test -d "$(xcode-select -p)/../Applications/DeviceHub.app"
           df -h .
 
       - uses: actions/cache/restore@v4
@@ -97,7 +98,7 @@ jobs:
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
           # recordVideo needs a presented display, not just a headless booted device.
-          open -n -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$DEVICE"
+          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
           printf 'test --test_arg=--destination=platform=ios_simulator,id=%s\n' "$DEVICE" >> build-input/ci.bazelrc
 
       - name: Check settings surface

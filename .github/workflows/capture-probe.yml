@@ -26,7 +26,7 @@ jobs:
       - name: Inspect recording
         run: |
           python3 - <<'PY'
-          import os, pathlib, signal, subprocess, time
+          import contextlib, os, pathlib, signal, subprocess, time
 
           out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "capture-probe"
           device = os.environ["PROBE_DEVICE"]
@@ -39,22 +39,29 @@ jobs:
                   except subprocess.TimeoutExpired:
                       print(name, "timed out", flush=True)
 
-          collect("devices.json", ["xcrun", "simctl", "list", "devices", "booted", "--json"])
-          collect("memory.log", ["vm_stat"])
-          collect("processes.log", ["ps", "-axo", "pid,ppid,%cpu,rss,command"])
           with (out / "recording.log").open("w") as log:
-              recorder = subprocess.Popen(["xcrun", "simctl", "io", device, "recordVideo", "--codec=h264", "--force", str(out / "recording.mp4")], stdout=log, stderr=subprocess.STDOUT)
+              recorder = subprocess.Popen(["/bin/bash", "-c", 'xcrun simctl io "$1" recordVideo --codec=h264 --force "$2" & rec=$!; printf "%s\\n" "$rec" > "$3"; wait "$rec"', "recorder", device, str(out / "recording.mp4"), str(out / "recorder.pid")], stdout=log, stderr=subprocess.STDOUT)
               started = time.monotonic()
               ready = False
+              pid = recorder.pid
+
+              def send_signal(value):
+                  with contextlib.suppress(ProcessLookupError):
+                      os.kill(pid, value)
+
               try:
                   while recorder.poll() is None and time.monotonic() - started < 60:
                       if "Recording started" in (out / "recording.log").read_text():
                           ready = True
                           break
                       time.sleep(0.2)
+                  pid = int((out / "recorder.pid").read_text())
                   print("recording_ready", ready, "elapsed", time.monotonic() - started, flush=True)
                   if not ready and recorder.poll() is None:
-                      collect("sample.log", ["sample", str(recorder.pid), "1", "10", "-file", str(out / "recorder.sample.txt")])
+                      collect("sample.log", ["sample", str(pid), "1", "10", "-file", str(out / "recorder.sample.txt")])
+                  collect("memory.log", ["vm_stat"])
+                  collect("processes.log", ["ps", "-axo", "pid,ppid,%cpu,rss,command"])
+                  collect("devices.json", ["xcrun", "simctl", "list", "devices", "booted", "--json"])
                   collect("desktop.log", ["screencapture", "-x", str(out / "desktop.png")])
                   collect("screenshot.log", ["xcrun", "simctl", "io", device, "screenshot", "--type=png", str(out / "device.png")])
                   if ready:
@@ -62,15 +69,15 @@ jobs:
                       time.sleep(2)
               finally:
                   if recorder.poll() is None:
-                      recorder.send_signal(signal.SIGINT)
+                      send_signal(signal.SIGINT)
                       try:
                           recorder.wait(timeout=15)
                       except subprocess.TimeoutExpired:
-                          recorder.terminate()
+                          send_signal(signal.SIGTERM)
                           try:
                               recorder.wait(timeout=5)
                           except subprocess.TimeoutExpired:
-                              recorder.kill()
+                              send_signal(signal.SIGKILL)
                               recorder.wait()
                   print("recorder_exit", recorder.returncode, flush=True)
           print((out / "recording.log").read_text(), flush=True)

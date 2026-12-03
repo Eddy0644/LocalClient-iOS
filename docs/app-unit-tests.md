@@ -21,6 +21,9 @@ simulator at its native variable frame rate during the test and preserves visual
 should be visible without scrolling, opening and closing the page should not clip or duplicate rows, and the Ghost
 Mode switch should remain visible and update immediately in English/Chinese and light/dark appearances. Fixture
 settings rendering is not evidence of an authenticated account or an iOS 15 device launch.
+The exporter works on a writable copy of Bazel's read-only xcresult, retaining the original test failure status.
+Failed runs preserve the result bundle, accessibility tap coordinates, and native touch-routing diagnostics; these
+observations do not change the switch or write preferences on the test's behalf.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

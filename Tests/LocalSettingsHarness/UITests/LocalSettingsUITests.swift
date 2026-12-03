@@ -100,8 +100,13 @@ final class LocalSettingsUITests: XCTestCase {
     private func toggle(_ control: XCUIElement, to value: String) {
         XCTAssertNotEqual(control.value as? String, value)
         // The accessibility row is a button; its label area does not operate the native UISwitch.
-        control.coordinate(withNormalizedOffset: CGVector(dx: 1.0, dy: 0.5))
-            .withOffset(CGVector(dx: -40.0, dy: 0.0)).tap()
+        let coordinate = control.coordinate(withNormalizedOffset: CGVector(dx: 1.0, dy: 0.5))
+            .withOffset(CGVector(dx: -40.0, dy: 0.0))
+        print("LOCAL_SETTINGS_TAP frame=\(control.frame) point=\(coordinate.screenPoint) target=\(value)")
+        print(control.debugDescription)
+        coordinate.tap()
+        print("LOCAL_SETTINGS_AFTER_TAP \(control.debugDescription)")
+        self.capture(XCUIApplication(), name: "ghost-tap-to-\(value)")
         let changed = NSPredicate(format: "value == %@", value)
         expectation(for: changed, evaluatedWith: control)
         waitForExpectations(timeout: 3)

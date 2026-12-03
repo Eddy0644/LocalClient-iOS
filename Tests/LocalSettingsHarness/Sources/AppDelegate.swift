@@ -8,7 +8,23 @@ import TelegramPresentationData
 import SwiftSignalKit
 
 @objc(Application)
-final class Application: UIApplication {}
+final class Application: UIApplication {
+    override func sendEvent(_ event: UIEvent) {
+        super.sendEvent(event)
+        guard let touches = event.allTouches else { return }
+        for touch in touches where touch.phase == .began || touch.phase == .ended || touch.phase == .cancelled {
+            NSLog("LOCAL_SETTINGS_TOUCH phase=%ld point=%@", touch.phase.rawValue, NSStringFromCGPoint(touch.location(in: touch.window)))
+            var view = touch.view
+            while let current = view {
+                NSLog("LOCAL_SETTINGS_TOUCH view=%@ frame=%@ interactive=%d", NSStringFromClass(type(of: current)), NSStringFromCGRect(current.convert(current.bounds, to: touch.window)), current.isUserInteractionEnabled)
+                if let control = current as? UISwitch {
+                    NSLog("LOCAL_SETTINGS_TOUCH switch enabled=%d tracking=%d on=%d", control.isEnabled, control.isTracking, control.isOn)
+                }
+                view = current.superview
+            }
+        }
+    }
+}
 
 @objc(AppDelegate)
 final class AppDelegate: NSObject, UIApplicationDelegate {

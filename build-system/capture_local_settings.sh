@@ -48,6 +48,11 @@ kill -INT "$REC"
 wait "$REC"
 REC=""
 
+if [ "$STATUS" -ne 0 ]; then
+  xcrun simctl spawn "$UDID" log show --last 15m --style compact \
+    --predicate 'eventMessage BEGINSWITH "LOCAL_SETTINGS_TOUCH"' > "$OUT/touch-events.log" 2>&1 || true
+fi
+
 # Bazel places the runner's xcresult in undeclared outputs, either loose or in outputs.zip.
 TEST_LOGS="bazel-testlogs/Tests/LocalSettingsHarness/LocalSettingsUITests"
 if [ -f "$TEST_LOGS/test.log" ]; then
@@ -68,11 +73,17 @@ INDEX=0
 IMAGE_COUNT=0
 while IFS= read -r RESULT; do
   INDEX=$((INDEX + 1))
-  EXPORT="$STAGE/attachments-$INDEX"
-  xcrun xcresulttool export attachments --path "$RESULT" --output-path "$EXPORT" >> "$OUT/attachment-export.log" 2>&1
-  if [ -f "$EXPORT/manifest.json" ]; then cat "$EXPORT/manifest.json" >> "$OUT/attachment-export.log"; fi
+  # Bazel makes test outputs read-only; xcresulttool migrates the result database even on export.
+  WRITABLE_RESULT="$STAGE/result-$INDEX.xcresult"
+  if [ "$STATUS" -ne 0 ]; then WRITABLE_RESULT="$OUT/failed-$INDEX.xcresult"; fi
+  cp -R "$RESULT" "$WRITABLE_RESULT"
+  chmod -R u+w "$WRITABLE_RESULT"
+  EXPORT="$OUT/attachments-$INDEX"
+  if ! xcrun xcresulttool export attachments --path "$WRITABLE_RESULT" --output-path "$EXPORT" >> "$OUT/attachment-export.log" 2>&1; then
+    if [ "$STATUS" -eq 0 ]; then STATUS=1; fi
+    continue
+  fi
   while IFS= read -r IMAGE; do
-    cp "$IMAGE" "$OUT/$INDEX-$(basename "$IMAGE")"
     IMAGE_COUNT=$((IMAGE_COUNT + 1))
   done < <(find "$EXPORT" -type f -name '*.png')
 done < "$STAGE/results.list"

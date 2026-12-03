@@ -26,6 +26,8 @@ Failed runs preserve the result bundle, accessibility tap coordinates, and nativ
 observations do not change the switch or write preferences on the test's behalf.
 Switch interactions use a stationary 100ms physical press at the native switch, not accessibility activation,
 dragging, or direct preference writes. Touch timestamps and recognizer states are retained for failed interactions.
+The workflow explicitly presents its owned device in the selected Xcode's Simulator.app before recording;
+`simctl bootstatus` alone only waits for a headless boot, not a presented display.
 Recorder startup and shutdown are bounded, and forced recorder termination fails evidence capture. Phase markers
 and recorder errors remain in the job log. The UI step has a 25-minute deadline and uploads available evidence even
 when cancelled; optional touch-log collection runs only after retaining test evidence and has a 30-second deadline.

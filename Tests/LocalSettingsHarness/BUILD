@@ -64,6 +64,7 @@ swift_library(
 
 ios_ui_test(
     name = "LocalSettingsUITests",
+    size = "large",
     minimum_os_version = "15.0",
     runner = ":Runner",
     test_host = ":LocalSettingsHarness",

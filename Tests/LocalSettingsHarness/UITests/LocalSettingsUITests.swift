@@ -104,8 +104,9 @@ final class LocalSettingsUITests: XCTestCase {
             .withOffset(CGVector(dx: -40.0, dy: 0.0))
         print("LOCAL_SETTINGS_TAP frame=\(control.frame) point=\(coordinate.screenPoint) target=\(value)")
         print(control.debugDescription)
-        // Keep a physical tap down for 100ms instead of XCUICoordinate.tap's roughly 10ms pulse.
-        coordinate.press(forDuration: 0.1)
+        // Short synthetic taps can be ignored even by a standalone iOS 27 UISwitch.
+        // Use one stationary 200ms press; failed inputs must not be retried.
+        coordinate.press(forDuration: 0.2)
         print("LOCAL_SETTINGS_AFTER_TAP \(control.debugDescription)")
         self.capture(XCUIApplication(), name: "ghost-tap-to-\(value)")
         let changed = NSPredicate(format: "value == %@", value)

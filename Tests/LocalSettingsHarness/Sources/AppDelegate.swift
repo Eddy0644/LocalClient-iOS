@@ -77,8 +77,10 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
 /// The child uses production account-scoped persistence in this isolated app's data container.
 private final class SettingsHost: UIViewController {
     private let navigation: NavigationController
+    private let themedStatusBarStyle: UIStatusBarStyle
 
     init(language: String, dark: Bool, accountPeerId: EnginePeer.Id, optionalRows: Bool) {
+        self.themedStatusBarStyle = dark ? .lightContent : .darkContent
         let theme = dark ? defaultDarkPresentationTheme : defaultPresentationTheme
         let strings = PresentationStrings(primaryComponent: PresentationStrings.Component(languageCode: language, localizedName: language, pluralizationRulesCode: nil, dict: [:]), secondaryComponent: defaultPresentationStrings.primaryComponent, groupingSeparator: ",")
         let presentation = ItemListPresentationData(theme: theme, fontSize: .regular, strings: strings, nameDisplayOrder: .firstLast, dateTimeFormat: PresentationDateTimeFormat())
@@ -107,6 +109,10 @@ private final class SettingsHost: UIViewController {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        return self.themedStatusBarStyle
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()

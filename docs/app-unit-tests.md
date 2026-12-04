@@ -24,8 +24,12 @@ settings rendering is not evidence of an authenticated account or an iOS 15 devi
 The exporter works on a writable copy of Bazel's read-only xcresult, retaining the original test failure status.
 Failed runs preserve the result bundle, accessibility tap coordinates, and native touch-routing diagnostics; these
 observations do not change the switch or write preferences on the test's behalf.
-Switch interactions use a stationary 100ms physical press at the native switch, not accessibility activation,
-dragging, or direct preference writes. Touch timestamps and recognizer states are retained for failed interactions.
+Switch interactions use one stationary 200ms physical press at the native switch, not retries, accessibility
+activation, dragging, or direct preference writes. An isolated iOS 27 UIKit probe reproduced ignored short
+synthetic taps without Telegram code; 100ms also failed once in the production-rendering host. This is an input
+choice, not a longer assertion deadline or a claimed UIKit timing threshold. Touch timestamps and recognizer
+states are retained for failed interactions. The plain UIKit host explicitly supplies the status-bar style for
+its selected theme instead of relying on the production window's status-bar forwarding.
 The workflow explicitly presents its owned device in Xcode 27's Device Hub via `devices://device/open?id=<UDID>`;
 `simctl bootstatus` alone only waits for a headless boot, not a presented display.
 Recorder startup is limited to five minutes; cold post-build initialization has exceeded three minutes. Shutdown

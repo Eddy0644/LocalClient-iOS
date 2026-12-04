@@ -1,0 +1,76 @@
+name: Input probe
+
+on:
+  push:
+    branches: [diagnostics/input-26]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare native probe
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          sudo xcode-select -s "/Applications/Xcode_${VERSION}.app/Contents/Developer"
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate --spec build-system/input-probe/project.yml --project build-system/input-probe
+          mkdir -p "$RUNNER_TEMP/input-proof"
+          xcodebuild build-for-testing -project build-system/input-probe/InputProbe.xcodeproj \
+            -scheme InputProbe -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/input-build" CODE_SIGNING_ALLOWED=NO \
+            > "$RUNNER_TEMP/input-proof/build.log" 2>&1
+          UDID=$(xcrun simctl create InputProbe com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          echo "PROBE_UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$UDID"
+      - name: Observe native input
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, signal, subprocess, time
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'input-proof'
+          device = os.environ['PROBE_UDID']
+          print('Expected: one stationary input changes the native switch from Off to On and emits exactly one valueChanged. Compare ordinary UIKit and the detached scroll-pan topology; this is not a production settings test.', flush=True)
+          status = 1
+          with (root / 'record.log').open('w') as recording:
+              recorder = subprocess.Popen(['xcrun', 'simctl', 'io', device, 'recordVideo', '--codec=h264', '--force', str(root / 'input.mp4')], stdout=recording, stderr=subprocess.STDOUT)
+              try:
+                  deadline = time.monotonic() + 300
+                  while 'Recording started' not in (root / 'record.log').read_text():
+                      if recorder.poll() is not None or time.monotonic() >= deadline:
+                          raise RuntimeError('Native recorder did not become ready')
+                      time.sleep(0.1)
+                  with (root / 'test.log').open('w') as output:
+                      status = subprocess.run(['xcodebuild', 'test-without-building', '-project', 'build-system/input-probe/InputProbe.xcodeproj', '-scheme', 'InputProbe', '-destination', f'id={device}', '-parallel-testing-enabled', 'NO', '-derivedDataPath', os.environ['RUNNER_TEMP'] + '/input-build', '-resultBundlePath', str(root / 'result.xcresult'), 'CODE_SIGNING_ALLOWED=NO'], stdout=output, stderr=subprocess.STDOUT, timeout=900).returncode
+              finally:
+                  if recorder.poll() is None:
+                      recorder.send_signal(signal.SIGINT)
+                      try:
+                          recorder.wait(timeout=15)
+                      except subprocess.TimeoutExpired:
+                          recorder.kill()
+                          recorder.wait(timeout=5)
+                          status = 1
+                  if recorder.returncode != 0:
+                      status = 1
+          raise SystemExit(status)
+          PY
+      - name: Export observations
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/input-proof/result.xcresult" --output-path "$RUNNER_TEMP/input-proof/attachments" || true
+          xcrun simctl shutdown "$PROBE_UDID" || true
+          xcrun simctl delete "$PROBE_UDID" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: input-proof-${{ github.run_number }}
+          path: ${{ runner.temp }}/input-proof
+          if-no-files-found: error
+          retention-days: 7

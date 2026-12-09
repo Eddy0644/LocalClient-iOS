@@ -2,6 +2,8 @@
 
 ## This unofficial build
 
+Source and build artifacts: [LocalClient-iOS](https://github.com/Eddy0644/LocalClient-iOS).
+
 This is an unofficial client. Contacts has its own bottom tab rather than an entry in the Profile menu. Local Privacy / 本机隐私 is the first entry in Settings → Privacy and Security. Its English/Chinese controls independently suppress online announcements, proactively go offline, hide message/content read receipts, suppress typing activity, hide story views, and delay sends by 10–20 seconds. The existing Premium, “when?” prompt and selected-user approximate-presence controls remain separate.
 
 Settings are stored on this device, separately for each account, and shared with this app's extensions through its App Group. Existing main-app settings migrate without overwriting shared values. They do not cancel Premium, alter Telegram's server privacy settings, or synchronize to other devices. Suppress Online retains the old Ghost Mode preference. Force Offline sends an offline update immediately on enabling and coalesces activity-triggered updates after about three seconds; it does not send idle offline heartbeats. Hidden receipts still update local unread/content state and expire view-once media, but are not queued for later disclosure when protection is disabled. Enabling protection cancels pending receipt requests; requests already received by Telegram cannot be recalled.

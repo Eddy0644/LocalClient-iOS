@@ -244,6 +244,36 @@ ios_unit_test(
 )
 
 swift_library(
+    name = "ComposerHarnessKeyboardLifetimeTestsLib",
+    testonly = True,
+    srcs = [
+        "Tests/HarnessEngineTestSupport.swift",
+        "Tests/HarnessKeyboardLifetimeTests.swift",
+    ],
+    deps = [
+        ":ComposerHarnessLib",
+        ":HarnessAppContext",
+        "//submodules/Display",
+        "//submodules/TelegramCore",
+        "//submodules/ChatPresentationInterfaceState",
+        "//submodules/TelegramUI/Components/Chat/ChatInputTextNode",
+        "//submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode",
+        "//submodules/TouchDownGesture",
+    ],
+)
+
+ios_unit_test(
+    name = "ComposerHarnessKeyboardLifetimeTests",
+    env = {"REUSE_GLOBAL_SIMULATOR": "1"},
+    linkopts = ["-framework", "MediaPlayer"],
+    minimum_os_version = "15.0",
+    runner = ":HarnessTestRunner",
+    test_host = ":ComposerHarness",
+    deps = [":ComposerHarnessKeyboardLifetimeTestsLib"],
+    visibility = ["//Tests:__subpackages__"],
+)
+
+swift_library(
     name = "ComposerHarnessUITestsLib",
     testonly = True,
     srcs = glob(["UITests/**/*.swift"]),

@@ -59,7 +59,7 @@ jobs:
           for TARGET in \
             //submodules/TelegramCore:LocalPrivacySettingsTests \
             //Tests/LocalSettingsHarness:LocalSettingsUITests \
-            //Tests/ComposerHarness:ComposerHarnessTests \
+            //Tests/ComposerHarness:ComposerHarnessKeyboardLifetimeTests \
             //Tests/ComposerHarness:ComposerHarnessUITests; do
             python3 -u build-system/Make/Make.py \
               --bazelUserRoot="$RUNNER_TEMP/bazel" build \
@@ -111,7 +111,7 @@ jobs:
             --bazelUserRoot="$RUNNER_TEMP/bazel" test \
             --configurationPath=build-input/ci-configuration.json \
             --codesigningInformationPath=build-input/codesigning \
-            --target=//Tests/ComposerHarness:ComposerHarnessTests \
+            --target=//Tests/ComposerHarness:ComposerHarnessKeyboardLifetimeTests \
             --testFilter=HarnessKeyboardLifetimeTests 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check settings surface
@@ -179,8 +179,8 @@ jobs:
             bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/test.outputs/outputs.zip
             bazel-testlogs/submodules/TelegramStringFormatting/TelegramStringFormattingTests/test.log
             bazel-testlogs/submodules/SettingsUI/SettingsUITests/test.log
-            bazel-testlogs/Tests/ComposerHarness/ComposerHarnessTests/test.log
-            bazel-testlogs/Tests/ComposerHarness/ComposerHarnessTests/test.outputs/outputs.zip
+            bazel-testlogs/Tests/ComposerHarness/ComposerHarnessKeyboardLifetimeTests/test.log
+            bazel-testlogs/Tests/ComposerHarness/ComposerHarnessKeyboardLifetimeTests/test.outputs/outputs.zip
           if-no-files-found: warn
           retention-days: 7
 

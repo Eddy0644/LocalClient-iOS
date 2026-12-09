@@ -893,7 +893,15 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
     }
 }
 
-func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
+func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages inputMessages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
+    let schedulingEnabled = LocalPrivacySettings.shared.current(accountPeerId: account.peerId).scheduleMessages
+    let messages: [(Bool, EnqueueMessage)] = schedulingEnabled ? {
+        let timestamp = account.network.getApproximateRemoteTimestamp()
+        let delay = Int32.random(in: 10 ... 20)
+        return inputMessages.map { transformed, message in
+            return (transformed, message.withUpdatedAttributes { localPrivacyScheduledAttributes($0, enabled: true, timestamp: timestamp, delay: delay) })
+        }
+    }() : inputMessages
     /**
      * If it is a support account, mark messages as read here as they are
      * not marked as read when chat is opened.
@@ -907,6 +915,9 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
         }
         if let index = transaction.getTopPeerMessageIndex(peerId: peerId, namespace: namespace) {
             let _ = transaction.applyInteractiveReadMaxIndex(index)
+            if LocalPrivacySettings.shared.current(accountPeerId: account.peerId).suppressReadReceipts {
+                transaction.confirmSynchronizedIncomingReadState(peerId)
+            }
         }
     }
     
@@ -1001,7 +1012,22 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
         var emojiItems: [RecentEmojiItem] = []
         
         var globallyUniqueIds: [Int64] = []
-        for (transformedMedia, message) in updatedMessages {
+        for (transformedMedia, originalMessage) in updatedMessages {
+            var message = originalMessage
+            var schedulingUnsupported = false
+            if localPrivacyAutomaticSchedule(message.attributes) != nil {
+                let media: [Media]
+                switch message {
+                case let .message(_, _, _, reference, _, _, _, _, _, _):
+                    media = reference.map { [$0.media] } ?? []
+                case let .forward(sourceId, _, _, _, _):
+                    media = transaction.getMessage(sourceId)?.media ?? []
+                }
+                schedulingUnsupported = localPrivacySchedulingUnsupported(peer: peer, media: media)
+                if schedulingUnsupported {
+                    message = message.withUpdatedAttributes { $0.filter { !($0 is OutgoingScheduleInfoMessageAttribute) } }
+                }
+            }
             if case let .message(_, requestedAttributes, _, _, _, replyToMessageId, _, _, _, _) = message {
                 if requestedAttributes.contains(where: { $0 is EphemeralOutgoingMessageAttribute }) {
                     assertionFailure("Ephemeral outgoing messages must be routed before normal enqueue")
@@ -1018,7 +1044,7 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
 
             var attributes: [MessageAttribute] = []
             var flags = StoreMessageFlags()
-            flags.insert(.Unsent)
+            flags.insert(schedulingUnsupported ? .Failed : .Unsent)
             
             var randomId: Int64 = 0
             arc4random_buf(&randomId, 8)

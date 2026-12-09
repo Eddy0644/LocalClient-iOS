@@ -148,8 +148,9 @@ private func synchronizeMarkAllUnseen(transaction: Transaction, postbox: Postbox
                 guard let inputChannel = inputChannel else {
                     return .single(nil)
                 }
-                return network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: filteredIds.map { $0.id }))
+                return localPrivacyReadRequest(accountPeerId: stateManager.accountPeerId, request: network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: filteredIds.map { $0.id })))
                 |> map { result -> Int32? in
+                    guard result != nil else { return nil }
                     if ids.count < limit {
                         return nil
                     } else {
@@ -157,8 +158,9 @@ private func synchronizeMarkAllUnseen(transaction: Transaction, postbox: Postbox
                     }
                 }
             } else {
-                return network.request(Api.functions.messages.readMessageContents(id: filteredIds.map { $0.id }))
+                return localPrivacyReadRequest(accountPeerId: stateManager.accountPeerId, request: network.request(Api.functions.messages.readMessageContents(id: filteredIds.map { $0.id })))
                 |> map { result -> Int32? in
+                    guard let result = result else { return nil }
                     switch result {
                         case let .affectedMessages(affectedMessagesData):
                             let (pts, ptsCount) = (affectedMessagesData.pts, affectedMessagesData.ptsCount)
@@ -306,8 +308,7 @@ private func synchronizeMarkAllUnseenReactions(transaction: Transaction, postbox
         }
     }
     
-    let signal = network.request(Api.functions.messages.readReactions(flags: flags, peer: inputPeer, topMsgId: topMsgId, savedPeerId: savedPeerId))
-    |> map(Optional.init)
+    let signal = localPrivacyReadRequest(accountPeerId: stateManager.accountPeerId, request: network.request(Api.functions.messages.readReactions(flags: flags, peer: inputPeer, topMsgId: topMsgId, savedPeerId: savedPeerId)))
     |> `catch` { _ -> Signal<Api.messages.AffectedHistory?, Bool> in
         return .fail(true)
     }
@@ -403,8 +404,7 @@ private func synchronizeMarkAllUnseenPollVotes(transaction: Transaction, postbox
     }
     let _ = savedPeerId
     
-    let signal = network.request(Api.functions.messages.readPollVotes(flags: flags, peer: inputPeer, topMsgId: topMsgId))
-    |> map(Optional.init)
+    let signal = localPrivacyReadRequest(accountPeerId: stateManager.accountPeerId, request: network.request(Api.functions.messages.readPollVotes(flags: flags, peer: inputPeer, topMsgId: topMsgId)))
     |> `catch` { _ -> Signal<Api.messages.AffectedHistory?, Bool> in
         return .fail(true)
     }

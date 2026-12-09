@@ -51,6 +51,11 @@ func _internal_applyMaxReadIndexInteractively(transaction: Transaction, stateMan
         return
     }
     let messageIds = transaction.applyInteractiveReadMaxIndex(index)
+    if LocalPrivacySettings.shared.current(accountPeerId: stateManager.accountPeerId).suppressReadReceipts {
+        // Keep the local unread count, but never leave a suppressed receipt queued for a
+        // later preference change or process restart to publish.
+        transaction.confirmSynchronizedIncomingReadState(index.id.peerId)
+    }
     
     if let peer = transaction.getPeer(index.id.peerId), peer.isForumOrMonoForum {
         if let combinedPeerReadState = transaction.getCombinedPeerReadState(peer.id), combinedPeerReadState.count == 0 {
@@ -219,11 +224,11 @@ func _internal_toggleForumThreadUnreadMarkInteractively(transaction: Transaction
             
             if peer.isForum {
                 if let inputPeer = apiInputPeer(peer) {
-                    let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id)).start()
+                    let _ = localPrivacyReadRequest(accountPeerId: viewTracker.accountPeerId, request: network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id))).start()
                 }
             } else if peer.isMonoForum {
                 if let inputPeer = apiInputPeer(peer), let subPeer = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) {
-                    let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start()
+                    let _ = localPrivacyReadRequest(accountPeerId: viewTracker.accountPeerId, request: network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id))).start()
                 }
             }
         }
@@ -255,11 +260,11 @@ func _internal_markForumThreadAsReadInteractively(transaction: Transaction, netw
         
         if peer.isForum {
             if let inputPeer = apiInputPeer(peer) {
-                let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id)).start()
+                let _ = localPrivacyReadRequest(accountPeerId: viewTracker.accountPeerId, request: network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id))).start()
             }
         } else if peer.isMonoForum {
             if let inputPeer = apiInputPeer(peer), let subPeer = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) {
-                let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start()
+                let _ = localPrivacyReadRequest(accountPeerId: viewTracker.accountPeerId, request: network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id))).start()
             }
         }
     }
@@ -297,11 +302,11 @@ func _internal_togglePeerUnreadMarkInteractively(transaction: Transaction, netwo
                 
                 if peer.isForum {
                     if let inputPeer = apiInputPeer(peer) {
-                        let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: item.threadId), readMaxId: messageIndex.id.id)).start()
+                        let _ = localPrivacyReadRequest(accountPeerId: viewTracker.accountPeerId, request: network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: item.threadId), readMaxId: messageIndex.id.id))).start()
                     }
                 } else if peer.isMonoForum {
                     if let inputPeer = apiInputPeer(peer), let subPeer = transaction.getPeer(PeerId(item.threadId)).flatMap(apiInputPeer) {
-                        let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start()
+                        let _ = localPrivacyReadRequest(accountPeerId: viewTracker.accountPeerId, request: network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id))).start()
                     }
                 }
             }
@@ -334,6 +339,9 @@ func _internal_togglePeerUnreadMarkInteractively(transaction: Transaction, netwo
         if hasUnread {
             if setToValue == nil || !(setToValue!) {
                 _internal_readPeerHistoryToTopInteractively(transaction: transaction, peer: peer, principalNamespace: principalNamespace)
+                if LocalPrivacySettings.shared.current(accountPeerId: viewTracker.accountPeerId).suppressReadReceipts {
+                    transaction.confirmSynchronizedIncomingReadState(peerId)
+                }
                 viewTracker.updateMarkAllMentionsSeen(peerId: peerId, threadId: nil)
             }
         } else {

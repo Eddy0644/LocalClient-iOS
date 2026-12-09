@@ -11,6 +11,7 @@ public struct HarnessScenario {
 
     public static let all: [HarnessScenario] = [
         HarnessScenario(name: "empty", seed: nil),
+        HarnessScenario(name: "keyboard-lifetime", seed: HarnessContent.plainText("Draft")),
         HarnessScenario(
             name: "one-paragraph",
             seed: HarnessContent.plainText("The quick brown fox jumps over the lazy dog.")),

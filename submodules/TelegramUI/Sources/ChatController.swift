@@ -8446,6 +8446,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
         // Before endEditing, which can relayout the history with the keyboard's inset gone.
         self.chatDisplayNode.historyNode.readVisibleMessagesBeforeLeaving()
+        self.chatDisplayNode.textInputPanelNode?.cancelPendingFocus()
         UIView.performWithoutAnimation {
             self.view.endEditing(true)
         }

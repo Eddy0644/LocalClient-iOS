@@ -956,6 +956,7 @@ public final class Network: NSObject {
     }
     private let networkSpeedLimitedEventPipe = ValuePipe<NetworkSpeedLimitedEvent>()
     private let networkSpeedLimitedEventState = Atomic<NetworkSpeedLimitedEventState>(value: NetworkSpeedLimitedEventState())
+    let accountPresenceActivity = ValuePipe<Void>()
     
     public func dropConnectionStatus() {
         _connectionStatus.set(.single(.waitingForNetwork))
@@ -1374,6 +1375,7 @@ public final class Network: NSObject {
     
     func requestWithAdditionalInfo<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), info: NetworkRequestAdditionalInfo, tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil) -> Signal<NetworkRequestResult<T>, MTRpcError> {
         let requestService = self.requestService
+        let presenceActivity = localPrivacyActivityAffectsPresence(data.0.name) ? self.accountPresenceActivity : nil
         return Signal { [requestService] subscriber in
             let request = NetworkEngineRequest(
                 payload: data.1.makeData(),
@@ -1402,6 +1404,7 @@ public final class Network: NSObject {
                     switch result {
                     case let .success(response):
                         if let result = (response.result as! BoxedMessage).body as? T {
+                            presenceActivity?.putNext(())
                             subscriber.putNext(.result(result))
                             subscriber.putCompletion()
                         }
@@ -1414,12 +1417,14 @@ public final class Network: NSObject {
                 }
             )
             
+            presenceActivity?.putNext(())
             return requestService.add(request)
         }
     }
     
     func request<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil) -> Signal<T, MTRpcError> {
         let requestService = self.requestService
+        let presenceActivity = localPrivacyActivityAffectsPresence(data.0.name) ? self.accountPresenceActivity : nil
         return Signal { [requestService] subscriber in
             let request = NetworkEngineRequest(
                 payload: data.1.makeData(),
@@ -1440,6 +1445,7 @@ public final class Network: NSObject {
                     switch result {
                     case let .success(response):
                         if let result = (response.result as! BoxedMessage).body as? T {
+                            presenceActivity?.putNext(())
                             subscriber.putNext(result)
                             subscriber.putCompletion()
                         }
@@ -1452,6 +1458,7 @@ public final class Network: NSObject {
                 }
             )
             
+            presenceActivity?.putNext(())
             return requestService.add(request)
         }
     }

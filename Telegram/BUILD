@@ -1191,6 +1191,7 @@ swift_library(
     ],
     deps = [
         "//submodules/TelegramUI:TelegramUI",
+        "//submodules/TelegramCore:TelegramCore",
         "//submodules/PasscodeCore",
         ":NotificationContentExtensionLink",
     ],

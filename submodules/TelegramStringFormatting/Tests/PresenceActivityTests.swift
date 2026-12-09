@@ -72,4 +72,33 @@ final class PresenceActivityTests: XCTestCase {
         XCTAssertEqual(raw.status, .present(until: Int32.max))
         XCTAssertEqual(raw.lastActivity, now)
     }
+
+    func testVisibleRowTimerExpiresAndCanBeArmedForTheNextRealActivity() {
+        let expired = self.expectation(description: "native activity deadline refresh")
+        let renewed = self.expectation(description: "next dated activity refresh")
+        var refreshCount = 0
+        let manager = PeerPresenceStatusManager(update: {
+            refreshCount += 1
+            if refreshCount == 1 {
+                expired.fulfill()
+            } else if refreshCount == 2 {
+                renewed.fulfill()
+            } else {
+                XCTFail("an expired native activity window must not keep polling")
+            }
+        })
+        let now = Int32(Date().timeIntervalSince1970)
+        let presence = EnginePeer.Presence(status: .recently(isHidden: false), lastActivity: now - 30)
+        manager.reset(presence: presence)
+        self.wait(for: [expired], timeout: 2.0)
+        let afterExpiry = Int32(Date().timeIntervalSince1970)
+        guard case .recently = relativeUserPresenceStatus(presence, relativeTo: afterExpiry) else {
+            return XCTFail("the scheduled refresh must observe the activity as expired")
+        }
+        manager.reset(presence: presence)
+        let nextActivity = EnginePeer.Presence(status: .recently(isHidden: false), lastActivity: afterExpiry - 30)
+        manager.reset(presence: nextActivity)
+        self.wait(for: [renewed], timeout: 2.0)
+        XCTAssertEqual(refreshCount, 2)
+    }
 }

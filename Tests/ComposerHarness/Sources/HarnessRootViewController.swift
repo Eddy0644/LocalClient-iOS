@@ -19,6 +19,9 @@ public final class HarnessRootViewController: UIViewController {
     private let scenarioLabel = UILabel()
     public let readoutView = HarnessReadoutView()
     public let historyView = HarnessHistoryView()
+    private var keyboardLifetimeControls: UIStackView?
+    private var pageAccessButton: UIButton?
+    private var pageAccessCount = 0
 
     deinit {
         self.accountDisposable?.dispose()
@@ -55,6 +58,18 @@ public final class HarnessRootViewController: UIViewController {
         })
     }
 
+    public override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        self.dismissComposerInput()
+    }
+
+    /// The chat's explicit dismissal boundary: cancel a not-yet-focused tap, then let UIKit
+    /// resign the actual editor/search responder. No keyboard-height value is written here.
+    public func dismissComposerInput() {
+        self.panelHost?.panel.cancelPendingFocus()
+        self.view.endEditing(true)
+    }
+
     // MARK: - Panel lifecycle
 
     /// One path for both the first build and a backend switch.
@@ -62,6 +77,7 @@ public final class HarnessRootViewController: UIViewController {
         guard let harnessAccount = self.harnessAccount else {
             return
         }
+        self.panelHost?.panel.ensureUnfocused()
         self.panelHost?.panel.removeFromSupernode()
         self.panelHost = nil
 
@@ -97,6 +113,7 @@ public final class HarnessRootViewController: UIViewController {
             self?.view.setNeedsLayout()
         }
         self.panelHost = host
+        host.panel.view.accessibilityIdentifier = "harness.composer"
         self.view.addSubnode(host.panel)
         self.view.setNeedsLayout()
         self.refreshReadout()
@@ -163,7 +180,44 @@ public final class HarnessRootViewController: UIViewController {
 
         self.view.addSubview(self.historyView)
         self.view.addSubview(self.readoutView)
+        if self.scenario.name == "keyboard-lifetime" {
+            let dismissButton = UIButton(type: .system)
+            dismissButton.setTitle("Dismiss input", for: .normal)
+            dismissButton.accessibilityIdentifier = "harness.dismissInput"
+            dismissButton.addTarget(self, action: #selector(self.dismissInputPressed), for: .touchUpInside)
+            let leaveButton = UIButton(type: .system)
+            leaveButton.setTitle("Leave page", for: .normal)
+            leaveButton.accessibilityIdentifier = "harness.leavePage"
+            leaveButton.addTarget(self, action: #selector(self.leavePagePressed), for: .touchUpInside)
+            let controls = UIStackView(arrangedSubviews: [dismissButton, leaveButton])
+            controls.distribution = .fillEqually
+            self.keyboardLifetimeControls = controls
+            self.view.addSubview(controls)
+
+            let pageAccessButton = UIButton(type: .system)
+            pageAccessButton.setTitle("Page action", for: .normal)
+            pageAccessButton.accessibilityIdentifier = "harness.pageAction"
+            pageAccessButton.accessibilityValue = "0"
+            pageAccessButton.addTarget(self, action: #selector(self.pageActionPressed), for: .touchUpInside)
+            self.pageAccessButton = pageAccessButton
+            self.view.addSubview(pageAccessButton)
+        }
         self.refreshReadout()
+    }
+
+    @objc private func dismissInputPressed() {
+        self.dismissComposerInput()
+    }
+
+    @objc private func pageActionPressed() {
+        self.pageAccessCount += 1
+        self.pageAccessButton?.accessibilityValue = "\(self.pageAccessCount)"
+    }
+
+    @objc private func leavePagePressed() {
+        let destination = HarnessKeyboardDestinationViewController()
+        destination.modalPresentationStyle = .fullScreen
+        self.present(destination, animated: true)
     }
 
     /// Re-renders the inspection surface. Called after the panel's layout pass, so
@@ -212,6 +266,7 @@ public final class HarnessRootViewController: UIViewController {
         let top = self.view.safeAreaInsets.top
         self.backendControl.frame = CGRect(x: 16.0, y: top + 8.0, width: width - 32.0, height: 32.0)
         self.scenarioLabel.frame = CGRect(x: 16.0, y: top + 44.0, width: width - 32.0, height: 16.0)
+        self.keyboardLifetimeControls?.frame = CGRect(x: 16.0, y: top + 64.0, width: width - 32.0, height: 44.0)
 
         guard let host = self.panelHost else {
             return
@@ -221,15 +276,47 @@ public final class HarnessRootViewController: UIViewController {
         let panelTop = self.view.bounds.height - bottomInset - height
         host.panel.frame = CGRect(x: 0.0, y: panelTop, width: width, height: height)
 
-        let readoutHeight: CGFloat = 140.0
-        let readoutTop = max(top + 68.0, panelTop - readoutHeight - 8.0)
+        let contentTop = top + (self.keyboardLifetimeControls == nil ? 68.0 : 112.0)
+        let pageActionHeight: CGFloat = self.pageAccessButton == nil ? 0.0 : 44.0
+        // Fixed at its keyboard-HIDDEN position: a real touch here proves the formerly occluded
+        // part of the page is available again, not just that a responder flag changed.
+        self.pageAccessButton?.frame = CGRect(
+            x: 16.0, y: self.view.bounds.height - self.view.safeAreaInsets.bottom - height - pageActionHeight,
+            width: width - 32.0, height: pageActionHeight)
+        let readoutHeight: CGFloat = self.pageAccessButton == nil ? 140.0 : 96.0
+        let readoutTop = max(contentTop, panelTop - pageActionHeight - readoutHeight - 8.0)
         self.readoutView.frame = CGRect(
             x: 16.0, y: readoutTop, width: width - 32.0, height: readoutHeight)
         self.historyView.frame = CGRect(
-            x: 0.0, y: top + 68.0,
-            width: width, height: max(0.0, readoutTop - (top + 68.0) - 8.0))
+            x: 0.0, y: contentTop,
+            width: width, height: max(0.0, readoutTop - contentTop - 8.0))
 
         // After the panel's pass, so the dump reports THIS layout rather than the previous one.
         self.refreshReadout()
+    }
+}
+
+/// A real UIKit navigation destination, intentionally without a text input or a keyboard inset.
+/// The presenting composer's disappearance must release its keyboard before this page is usable.
+private final class HarnessKeyboardDestinationViewController: UIViewController {
+    private let returnButton = UIButton(type: .system)
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        self.view.backgroundColor = .systemBackground
+        self.view.accessibilityIdentifier = "harness.keyboardDestination"
+        self.returnButton.setTitle("Return to composer", for: .normal)
+        self.returnButton.accessibilityIdentifier = "harness.returnToComposer"
+        self.returnButton.addTarget(self, action: #selector(self.returnPressed), for: .touchUpInside)
+        self.view.addSubview(self.returnButton)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        self.returnButton.frame = CGRect(x: 24.0, y: self.view.bounds.height - self.view.safeAreaInsets.bottom - 88.0, width: self.view.bounds.width - 48.0, height: 44.0)
+    }
+
+    @objc private func returnPressed() {
+        self.dismiss(animated: true)
     }
 }

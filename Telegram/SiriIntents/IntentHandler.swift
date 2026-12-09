@@ -149,6 +149,7 @@ class DefaultIntentHandler: INExtension, INSendMessageIntentHandling, INSearchFo
         let languagesCategory = "ios"
         
         let appGroupName = "group.\(baseAppBundleId)"
+        LocalPrivacySettings.shared.configureSharedDefaults(appGroupIdentifier: appGroupName)
         try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension))
         let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
         

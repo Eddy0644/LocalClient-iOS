@@ -5,9 +5,15 @@ with `Make.py test --target <label>` (root `CLAUDE.md`, "Running tests").
 
 `//submodules/TelegramCore:LocalPrivacySettingsTests` covers local presentation policy without altering raw server
 state or actual Premium messaging rights, including activity delivered through the real state-replay/Postbox path.
-It also exercises the real account presence manager's narrowly scoped Ghost Mode: persisted startup, live toggles,
-foreground/background changes, account isolation, and cancellation of online requests and refreshes. Ghost Mode
-does not change the account's foreground signal or intercept general network requests.
+It also exercises the real account presence manager: persisted startup, live toggles, foreground/background changes,
+account isolation, cancellation of online requests/refreshes, and coalesced activity-triggered offline updates.
+`LocalPrivacyTrafficTests` uses real Network serialization with ScriptedServer to check receipt cancellation and
+no replay after disabling protection, and real Postbox for local content consumption, view-once expiry, resumed
+ordinary receipts, and persisted schedule rebasing after uploads. These are deterministic transport regressions,
+including actual Account enqueue/PendingMessageManager sends with their serialized scheduled date, unchanged
+manual schedules, and unsupported bot sends failing without an immediate RPC; not authenticated Telegram-server
+acceptance. The hosted Core target also exercises shared-defaults migration and
+live Darwin notifications between store instances; it does not claim two extension processes were launched.
 `//submodules/TelegramStringFormatting:TelegramStringFormattingTests`, filtered to `PresenceActivityTests`, covers
 the resulting online window and refresh deadlines without constructing app strings.
 `//submodules/SettingsUI:SettingsUITests`, filtered to
@@ -18,8 +24,8 @@ These targets use the iPhone 17 / iOS 27.0 runner. They do not prove an authenti
 renderers and local preference store. The CI wrapper `build-system/capture_local_settings.sh` records the owned
 simulator at its native variable frame rate during the test and preserves visual evidence in the
 `local-settings-proof-<run>` artifact. Evaluate the recorded frames, not just the test result: the Local Privacy entry
-should be visible without scrolling, opening and closing the page should not clip or duplicate rows, and the Ghost
-Mode switch should remain visible and update immediately in English/Chinese and light/dark appearances. Fixture
+should be visible without scrolling, opening and closing the page should not clip or duplicate rows, and all six
+privacy switches should remain visible and update independently in English/Chinese and light/dark appearances. Fixture
 settings rendering is not evidence of an authenticated account or an iOS 15 device launch.
 The exporter works on a writable copy of Bazel's read-only xcresult, retaining the original test failure status.
 Failed runs preserve the result bundle, accessibility tap coordinates, and native touch-routing diagnostics; these
@@ -34,13 +40,26 @@ The workflow explicitly presents its owned device in Xcode 27's Device Hub via `
 `simctl bootstatus` alone only waits for a headless boot, not a presented display.
 Recorder startup is limited to five minutes; cold post-build initialization has exceeded three minutes. Shutdown
 is bounded, and forced recorder termination fails evidence capture. Phase markers and errors remain in the job log.
-The UI test target is `large` (a 15-minute Bazel limit): simulator setup and eight app launches for the language/theme
-matrix and persistence checks share one target deadline. Per-control assertion deadlines are unchanged.
-The UI step has a 25-minute deadline and uploads available evidence even when cancelled; optional touch-log
+The expanded UI target has a 15-minute Bazel limit: six independent switches in the language/theme matrix,
+persistence checks and eight member-presence variants share one target deadline. Per-control deadlines are unchanged.
+The UI step has a 35-minute deadline and uploads available evidence even when cancelled; optional touch-log
 collection runs only after retaining test evidence and has a 30-second deadline.
 Startup failures retain native recorder/service stack samples, memory and process snapshots, booted-device state,
 and screenshots where available. Each diagnostic command has a 15-second deadline; diagnostics never turn a failed
 recording into a passing UI check.
+
+`MemberPresenceUITests` additionally renders the production basic-group members pane/search and profile-header item
+over a real local Postbox. Native/selected approximation and light/dark cases must show recently → online → recently
+→ online in place, with matching statuses and stable bounds. Supergroup cache propagation is covered by
+`LocalPresenceReplayTests`; the visual host is not an authenticated supergroup or the complete modern profile screen.
+
+`//Tests/ComposerHarness:ComposerHarnessTests`, filtered to `HarnessKeyboardLifetimeTests`, exercises the installed
+panel tap callbacks, stale deferred focus, resignation/refocus, editor replacement and custom-input preservation.
+The corresponding `HarnessKeyboardLifetimeUITests` requires a real software keyboard, three focus/type/dismiss/page
+action cycles per backend and a leave/return/refocus cycle. CI records it separately as `keyboard-proof-<run>`;
+`UI_TEST_LOGS` selects its xcresult path in the existing capture wrapper. Review frame-labelled keyboard/composer
+motion and the formerly obscured page action, not just final screenshots. This host uses production panels/editors
+but not ChatControllerNode's complete layout driver, so it does not establish real-chat inset or iOS 15 device behavior.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

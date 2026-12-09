@@ -383,6 +383,47 @@ func _internal_reorderMessageShortcuts(account: Account, ids: [Int32], localComp
 }
 
 func _internal_sendMessageShortcut(account: Account, peerId: PeerId, id: Int32) -> Signal<Never, NoError> {
+    if LocalPrivacySettings.shared.current(accountPeerId: account.peerId).scheduleMessages {
+        // sendQuickReplyMessages has no schedule_date. Fetch the actual template and enqueue
+        // copies through the ordinary scheduled sender instead of leaking an immediate send.
+        return account.network.request(Api.functions.messages.getQuickReplyMessages(flags: 0, shortcutId: id, id: nil, hash: 0))
+        |> map(Optional.init)
+        |> `catch` { _ -> Signal<Api.messages.Messages?, NoError> in .single(nil) }
+        |> mapToSignal { result -> Signal<Never, NoError> in
+            guard let result else { return .complete() }
+            return account.postbox.transaction { transaction -> Void in
+                let messages: [Api.Message]
+                let chats: [Api.Chat]
+                let users: [Api.User]
+                switch result {
+                case let .messages(data):
+                    (messages, chats, users) = (data.messages, data.chats, data.users)
+                case let .messagesSlice(data):
+                    (messages, chats, users) = (data.messages, data.chats, data.users)
+                case let .channelMessages(data):
+                    (messages, chats, users) = (data.messages, data.chats, data.users)
+                case .messagesNotModified:
+                    return
+                }
+                updatePeers(transaction: transaction, accountPeerId: account.peerId, peers: AccumulatedPeers(transaction: transaction, chats: chats, users: users))
+                let templates = messages.compactMap { StoreMessage(apiMessage: $0, accountPeerId: account.peerId, peerIsForum: false, namespace: Namespaces.Message.QuickReplyCloud) }.sorted { ($0.index?.id.id ?? 0) < ($1.index?.id.id ?? 0) }
+                var groupingKeys: [Int64: Int64] = [:]
+                let delay = Int32.random(in: 10 ... 20)
+                let timestamp = account.network.getApproximateRemoteTimestamp()
+                let copies: [(Bool, EnqueueMessage)] = templates.map { template in
+                    var groupingKey: Int64?
+                    if let sourceKey = template.groupingKey {
+                        if groupingKeys[sourceKey] == nil { groupingKeys[sourceKey] = Int64.random(in: Int64.min ... Int64.max) }
+                        groupingKey = groupingKeys[sourceKey]
+                    }
+                    let attributes = localPrivacyScheduledAttributes(template.attributes.filter { !($0 is OutgoingQuickReplyMessageAttribute) && !($0 is OutgoingScheduleInfoMessageAttribute) }, enabled: true, timestamp: timestamp, delay: delay)
+                    return (false, .message(text: template.text, attributes: attributes, inlineStickers: [:], mediaReference: template.media.first.map { .standalone(media: $0) }, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: groupingKey, correlationId: nil, bubbleUpEmojiOrStickersets: []))
+                }
+                let _ = enqueueMessages(transaction: transaction, account: account, peerId: peerId, messages: copies)
+            }
+            |> ignoreValues
+        }
+    }
     return account.postbox.transaction { transaction -> Peer? in
         return transaction.getPeer(peerId)
     }

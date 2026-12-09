@@ -52,13 +52,46 @@ jobs:
       - name: Check packaging policy
         run: python3 -m unittest discover -s build-system/tests -p test_ci.py
 
-      - name: Check local policy
+      - name: Build native test hosts
+        shell: bash
+        run: |
+          set -euo pipefail
+          for TARGET in \
+            //submodules/TelegramCore:LocalPrivacySettingsTests \
+            //Tests/LocalSettingsHarness:LocalSettingsUITests \
+            //Tests/ComposerHarness:ComposerHarnessTests \
+            //Tests/ComposerHarness:ComposerHarnessUITests; do
+            python3 -u build-system/Make/Make.py \
+              --bazelUserRoot="$RUNNER_TEMP/bazel" build \
+              --configurationPath=build-input/ci-configuration.json \
+              --codesigningInformationPath=build-input/codesigning \
+              --configuration=debug_sim_arm64 --buildNumber=10000 \
+              --target="$TARGET" 2>&1 | tee "$RUNNER_TEMP/build.log"
+          done
+
+      - name: Prepare settings simulator
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Keep compiled products, but release compiler workers before booting UIKit.
+          "$BAZEL_BINARY" --output_user_root="$RUNNER_TEMP/bazel" shutdown
+          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          # Present the owned simulator in Device Hub for visual evidence.
+          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+          printf 'test --test_arg=--destination=platform=ios_simulator,id=%s\n' "$DEVICE" >> build-input/ci.bazelrc
+
+      - name: Check local policy and keyboard lifetime
+        id: local_policy
         shell: bash
         run: |
           set -euo pipefail
           python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$RUNNER_TEMP/bazel" \
-            test \
+            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
             --configurationPath=build-input/ci-configuration.json \
             --codesigningInformationPath=build-input/codesigning \
             --target=//submodules/TelegramCore:LocalPrivacySettingsTests 2>&1 | tee "$RUNNER_TEMP/build.log"
@@ -74,36 +107,16 @@ jobs:
             --codesigningInformationPath=build-input/codesigning \
             --target=//submodules/SettingsUI:SettingsUITests \
             --testFilter=LocalSettingsStringsTests 2>&1 | tee "$RUNNER_TEMP/build.log"
-
-      - name: Build settings test host
-        shell: bash
-        run: |
-          set -euo pipefail
           python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$RUNNER_TEMP/bazel" build \
+            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
             --configurationPath=build-input/ci-configuration.json \
             --codesigningInformationPath=build-input/codesigning \
-            --configuration=debug_sim_arm64 --buildNumber=10000 \
-            --target=//Tests/LocalSettingsHarness:LocalSettingsUITests 2>&1 | tee "$RUNNER_TEMP/build.log"
-
-      - name: Prepare settings simulator
-        timeout-minutes: 10
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Keep compiled products, but release compiler workers before booting UIKit.
-          "$BAZEL_BINARY" --output_user_root="$RUNNER_TEMP/bazel" shutdown
-          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
-          echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
-          xcrun simctl boot "$DEVICE"
-          xcrun simctl bootstatus "$DEVICE" -b
-          # Present the owned simulator in Device Hub for visual evidence.
-          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
-          printf 'test --test_arg=--destination=platform=ios_simulator,id=%s\n' "$DEVICE" >> build-input/ci.bazelrc
+            --target=//Tests/ComposerHarness:ComposerHarnessTests \
+            --testFilter=HarnessKeyboardLifetimeTests 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check settings surface
         id: settings_surface
-        timeout-minutes: 25
+        timeout-minutes: 35
         shell: bash
         run: |
           set -euo pipefail
@@ -113,6 +126,24 @@ jobs:
             --configurationPath=build-input/ci-configuration.json \
             --codesigningInformationPath=build-input/codesigning \
             --target=//Tests/LocalSettingsHarness:LocalSettingsUITests 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Check keyboard surface
+        id: keyboard_surface
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This owned device also ran hosted tests. Remove only our harness so installd
+          # cannot reuse the unchanged version-1 test bundle or its launch state.
+          xcrun simctl uninstall "$CI_SIMULATOR_UDID" org.telegram.ComposerHarness
+          UI_TEST_LOGS=bazel-testlogs/Tests/ComposerHarness/ComposerHarnessUITests \
+            bash build-system/capture_local_settings.sh "$RUNNER_TEMP/keyboard-proof" "$CI_SIMULATOR_UDID" -- \
+            python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
+            --configurationPath=build-input/ci-configuration.json \
+            --codesigningInformationPath=build-input/codesigning \
+            --target=//Tests/ComposerHarness:ComposerHarnessUITests \
+            --testFilter=HarnessKeyboardLifetimeUITests 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Release settings simulator
         if: always() && env.CI_SIMULATOR_UDID != ''
@@ -129,6 +160,30 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload keyboard proof
+        uses: actions/upload-artifact@v4
+        if: always() && (steps.keyboard_surface.outcome == 'success' || steps.keyboard_surface.outcome == 'failure' || steps.keyboard_surface.outcome == 'cancelled')
+        with:
+          name: keyboard-proof-${{ github.run_number }}
+          path: ${{ runner.temp }}/keyboard-proof
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload failed policy evidence
+        if: failure() && steps.local_policy.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: policy-failure-${{ github.run_number }}
+          path: |
+            bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/test.log
+            bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/test.outputs/outputs.zip
+            bazel-testlogs/submodules/TelegramStringFormatting/TelegramStringFormattingTests/test.log
+            bazel-testlogs/submodules/SettingsUI/SettingsUITests/test.log
+            bazel-testlogs/Tests/ComposerHarness/ComposerHarnessTests/test.log
+            bazel-testlogs/Tests/ComposerHarness/ComposerHarnessTests/test.outputs/outputs.zip
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Clean simulator outputs
         run: |
           # Simulator objects are not reusable by the device build; reclaim only our build outputs.
@@ -144,8 +199,8 @@ jobs:
             --configurationPath=build-input/ci-configuration.json \
             --codesigningInformationPath=build-input/codesigning \
             --configuration=release_arm64 \
-            --buildNumber="$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/build.log"
-          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/tg4LocalClient.ipa
+            --buildNumber="$((GITHUB_RUN_NUMBER + 27))" 2>&1 | tee "$RUNNER_TEMP/build.log"
+          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/tg5LocalClient.ipa
 
       - uses: actions/upload-artifact@v4
         with:

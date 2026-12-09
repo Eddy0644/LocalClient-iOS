@@ -131,7 +131,7 @@ public final class TelegramUserPresence: PeerPresence, Equatable, PostboxLocalPr
     public func isEqual(to: PeerPresence) -> Bool {
         if let to = to as? TelegramUserPresence {
             if let lhs = self.localPrivacyContext, let rhs = to.localPrivacyContext,
-               lhs.accountPeerId == rhs.accountPeerId, lhs.peerId == rhs.peerId, lhs.revision != rhs.revision {
+               lhs.accountPeerId != rhs.accountPeerId || lhs.peerId != rhs.peerId || lhs.revision != rhs.revision {
                 return false
             }
             return self == to

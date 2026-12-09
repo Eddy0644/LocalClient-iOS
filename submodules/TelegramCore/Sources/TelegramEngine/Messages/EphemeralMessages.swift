@@ -430,6 +430,9 @@ private func uploadedContentForPreparedEphemeralMessage(account: Account, prepar
 }
 
 private func performPreparedEphemeralMessageSend(account: Account, prepared: PreparedEphemeralMessageSend) -> Signal<MessageId?, NoError> {
+    if !prepared.isWelcomeTemplate && LocalPrivacySettings.shared.current(accountPeerId: account.peerId).scheduleMessages {
+        return failPendingEphemeralMessage(account: account, peerId: prepared.peerId, localId: prepared.localId, randomId: prepared.randomId)
+    }
     let entitiesAttribute = prepared.message.attributes.first(where: { $0 is TextEntitiesMessageAttribute }) as? TextEntitiesMessageAttribute
     let apiEntities = entitiesAttribute.map { apiTextAttributeEntities($0, associatedPeers: prepared.message.peers) } ?? []
     var flags: Int32 = 0

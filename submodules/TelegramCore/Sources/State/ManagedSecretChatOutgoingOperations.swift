@@ -84,13 +84,20 @@ private final class ManagedSecretChatOutgoingOperationsHelper {
     }
 }
 
-private func takenImmutableOperation(postbox: Postbox, peerId: PeerId, tagLocalIndex: Int32) -> Signal<PeerMergedOperationLogEntry?, NoError> {
+private func takenImmutableOperation(postbox: Postbox, accountPeerId: PeerId, peerId: PeerId, tagLocalIndex: Int32) -> Signal<PeerMergedOperationLogEntry?, NoError> {
     return postbox.transaction { transaction -> PeerMergedOperationLogEntry? in
         var result: PeerMergedOperationLogEntry?
         transaction.operationLogUpdateEntry(peerId: peerId, tag: OperationLogTags.SecretOutgoing, tagLocalIndex: tagLocalIndex, { entry in
             if let entry = entry, let _ = entry.mergedIndex, let operation = entry.contents as? SecretChatOutgoingOperation {
                 if operation.mutable {
-                    let updatedContents = SecretChatOutgoingOperation(contents: operation.contents, mutable: false, delivered: operation.delivered)
+                    var contents = operation.contents
+                    if case let .readMessagesContent(layer, actionGloballyUniqueId, _) = contents,
+                       LocalPrivacySettings.shared.current(accountPeerId: accountPeerId).suppressReadReceipts {
+                        // An allocated secret-chat sequence slot cannot just be dropped. Freeze
+                        // an actual encrypted protocol noop in its place, including on retries.
+                        contents = .noop(layer: layer, actionGloballyUniqueId: actionGloballyUniqueId)
+                    }
+                    let updatedContents = SecretChatOutgoingOperation(contents: contents, mutable: false, delivered: operation.delivered)
                     result = entry.withUpdatedContents(updatedContents).mergedEntry!
                     return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .update(updatedContents))
                 } else {
@@ -132,7 +139,7 @@ func managedSecretChatOutgoingOperations(auxiliaryMethods: AccountAuxiliaryMetho
             }
             
             for (entry, disposable) in beginOperations {
-                let signal = takenImmutableOperation(postbox: postbox, peerId: entry.peerId, tagLocalIndex: entry.tagLocalIndex)
+                let signal = takenImmutableOperation(postbox: postbox, accountPeerId: accountPeerId, peerId: entry.peerId, tagLocalIndex: entry.tagLocalIndex)
                 |> mapToSignal { entry -> Signal<Void, NoError> in
                     if let entry = entry {
                         if let operation = entry.contents as? SecretChatOutgoingOperation {

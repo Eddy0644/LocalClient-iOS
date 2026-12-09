@@ -4040,6 +4040,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                         self.ensureInputViewFocused()
                     }
                 } else {
+                    self.textInputPanelNode?.cancelPendingFocus()
                     if let customTextView, customTextView.isFirstResponder {
                         self.context.sharedContext.mainWindow?.simulateKeyboardDismiss(transition: .animated(duration: 0.5, curve: .spring))
                     } else if let inputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode {
@@ -4136,6 +4137,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         if let _ = self.chatPresentationInterfaceState.inputTextPanelState.mediaRecordingState {
             return
         }
+
+        self.textInputPanelNode?.cancelPendingFocus()
         
         switch self.chatPresentationInterfaceState.inputMode {
         case .none:
@@ -4162,6 +4165,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     }
     
     func dismissTextInput() {
+        self.textInputPanelNode?.cancelPendingFocus()
         if let firstResponder = self.view.window?.findFirstResponder() {
             firstResponder.resignFirstResponder()
         }

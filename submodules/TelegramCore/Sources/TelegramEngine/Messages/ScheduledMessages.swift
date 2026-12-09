@@ -55,8 +55,8 @@ private final class ManagedApplyPendingScheduledMessagesActionsHelper {
     }
 }
 
-private func withTakenAction(postbox: Postbox, type: PendingMessageActionType, id: MessageId, _ f: @escaping (Transaction, PendingMessageActionsEntry?) -> Signal<Never, NoError>) -> Signal<Never, NoError> {
-    return postbox.transaction { transaction -> Signal<Never, NoError> in
+private func withTakenAction(postbox: Postbox, type: PendingMessageActionType, id: MessageId, _ f: @escaping (Transaction, PendingMessageActionsEntry?) -> Signal<Bool, NoError>) -> Signal<Bool, NoError> {
+    return postbox.transaction { transaction -> Signal<Bool, NoError> in
         var result: PendingMessageActionsEntry?
         
         if let action = transaction.getPendingMessageAction(type: type, id: id) as? SendScheduledMessageImmediatelyAction {
@@ -88,21 +88,23 @@ func managedApplyPendingScheduledMessagesActions(postbox: Postbox, network: Netw
             }
             
             for (entry, disposable) in beginOperations {
-                let signal = withTakenAction(postbox: postbox, type: .sendScheduledMessageImmediately, id: entry.id, { transaction, entry -> Signal<Never, NoError> in
+                let signal = withTakenAction(postbox: postbox, type: .sendScheduledMessageImmediately, id: entry.id, { transaction, entry -> Signal<Bool, NoError> in
                     if let entry = entry {
                         if let _ = entry.action as? SendScheduledMessageImmediatelyAction {
                             return sendScheduledMessageNow(postbox: postbox, network: network, stateManager: stateManager, messageId: entry.id)
-                            |> `catch` { _ -> Signal<Never, NoError> in
-                                return .complete()
+                            |> `catch` { _ -> Signal<Bool, NoError> in
+                                return .single(false)
                             }
                         } else {
                             assertionFailure()
                         }
                     }
-                    return .complete()
+                    return .single(false)
                 })
-                |> then(
+                |> mapToSignal { sentImmediately -> Signal<Void, NoError> in
                     postbox.transaction { transaction -> Void in
+                        transaction.setPendingMessageAction(type: .sendScheduledMessageImmediately, id: entry.id, action: nil)
+                        guard sentImmediately else { return }
                         var resourceIds: [MediaResourceId] = []
                         transaction.deleteMessages([entry.id], forEachMedia: { media in
                             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
@@ -111,8 +113,7 @@ func managedApplyPendingScheduledMessagesActions(postbox: Postbox, network: Netw
                             let _ = postbox.mediaBox.removeCachedResources(Array(Set(resourceIds))).start()
                         }
                     }
-                    |> ignoreValues
-                )
+                }
                 
                 disposable.set(signal.start())
             }
@@ -134,7 +135,7 @@ private enum SendScheduledMessageNowError {
     case generic
 }
 
-private func sendScheduledMessageNow(postbox: Postbox, network: Network, stateManager: AccountStateManager, messageId: MessageId) -> Signal<Never, SendScheduledMessageNowError> {
+private func sendScheduledMessageNow(postbox: Postbox, network: Network, stateManager: AccountStateManager, messageId: MessageId) -> Signal<Bool, SendScheduledMessageNowError> {
     return postbox.transaction { transaction -> Peer? in
         guard let peer = transaction.getPeer(messageId.peerId) else {
             return nil
@@ -142,20 +143,24 @@ private func sendScheduledMessageNow(postbox: Postbox, network: Network, stateMa
         return peer
     }
     |> castError(SendScheduledMessageNowError.self)
-    |> mapToSignal { peer -> Signal<Never, SendScheduledMessageNowError> in
+    |> mapToSignal { peer -> Signal<Bool, SendScheduledMessageNowError> in
         guard let peer = peer else {
             return .fail(.generic)
         }
         guard let inputPeer = apiInputPeer(peer) else {
             return .fail(.generic)
         }
-        return network.request(Api.functions.messages.sendScheduledMessages(peer: inputPeer, id: [messageId.id]))
+        let reschedule = LocalPrivacySettings.shared.current(accountPeerId: stateManager.accountPeerId).scheduleMessages
+        let request = reschedule
+            ? network.request(Api.functions.messages.editMessage(flags: 1 << 15, peer: inputPeer, id: messageId.id, message: nil, media: nil, replyMarkup: nil, entities: nil, scheduleDate: Int32(clamping: Int64(network.getApproximateRemoteTimestamp()) + Int64(Int32.random(in: 10 ... 20))), scheduleRepeatPeriod: nil, quickReplyShortcutId: nil, richMessage: nil))
+            : network.request(Api.functions.messages.sendScheduledMessages(peer: inputPeer, id: [messageId.id]))
+        return request
         |> mapError { _ -> SendScheduledMessageNowError in
             return .generic
         }
-        |> mapToSignal { updates -> Signal<Never, SendScheduledMessageNowError> in
+        |> map { updates -> Bool in
             stateManager.addUpdates(updates)
-            return .complete()
+            return !reschedule
         }
     }
 }

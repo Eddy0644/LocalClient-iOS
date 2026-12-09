@@ -323,6 +323,7 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
         let baseAppBundleId = String(appBundleIdentifier[..<lastDotRange.lowerBound])
 
         let appGroupName = "group.\(baseAppBundleId)"
+        LocalPrivacySettings.shared.configureSharedDefaults(appGroupIdentifier: appGroupName)
         let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
 
         guard let appGroupUrl = maybeAppGroupUrl else {

@@ -199,6 +199,7 @@ swift_library(
     testonly = True,
     srcs = glob(["Tests/**/*.swift"]),
     deps = [
+        "//submodules/Display",
         "//submodules/TelegramUIPreferences",
         "//submodules/ChatPresentationInterfaceState",
         "//submodules/TextFormat",
@@ -215,6 +216,7 @@ swift_library(
         # `chatComposerInsertTextOnUsersBehalf` / `chatComposerInsertMention`: the chat's inserts on the
         # user's behalf, called as the chat calls them (`HarnessChatInserts`).
         "//submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode",
+        "//submodules/TouchDownGesture",
         # `@testable`, for the fuzz test: it asks the engine's own presentation / derived-view
         # verifiers after every step instead of letting them trap the test process.
         "//submodules/TelegramUI/Components/RichTextEditor:RichTextEngineEditor",

@@ -1,6 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
+import notify
 
 /// Account-local privacy and presentation preferences. These never change server privacy rules or subscriptions.
 public struct LocalPrivacyPreferences: Equatable {
@@ -8,12 +9,22 @@ public struct LocalPrivacyPreferences: Equatable {
     public var hideWhen: Bool
     /// Suppresses only proactive online-status updates, not activity caused by normal account traffic.
     public var ghostMode: Bool
+    public var forceOffline: Bool
+    public var suppressReadReceipts: Bool
+    public var suppressTyping: Bool
+    public var suppressStoryReads: Bool
+    public var scheduleMessages: Bool
     public var approximatePeerIds: Set<EnginePeer.Id>
 
-    public init(hideOwnPremium: Bool = false, hideWhen: Bool = false, ghostMode: Bool = false, approximatePeerIds: Set<EnginePeer.Id> = []) {
+    public init(hideOwnPremium: Bool = false, hideWhen: Bool = false, ghostMode: Bool = false, forceOffline: Bool = false, suppressReadReceipts: Bool = false, suppressTyping: Bool = false, suppressStoryReads: Bool = false, scheduleMessages: Bool = false, approximatePeerIds: Set<EnginePeer.Id> = []) {
         self.hideOwnPremium = hideOwnPremium
         self.hideWhen = hideWhen
         self.ghostMode = ghostMode
+        self.forceOffline = forceOffline
+        self.suppressReadReceipts = suppressReadReceipts
+        self.suppressTyping = suppressTyping
+        self.suppressStoryReads = suppressStoryReads
+        self.scheduleMessages = scheduleMessages
         self.approximatePeerIds = approximatePeerIds
     }
 }
@@ -41,13 +52,72 @@ public final class LocalPrivacySettings {
         }
     }
 
-    private let defaults: UserDefaults
+    private var defaults: UserDefaults
+    private var notificationName: String?
+    private var notificationToken: Int32 = NOTIFY_TOKEN_INVALID
     // Transformations may synchronously inspect another account's current settings.
     private let lock = NSRecursiveLock()
     private var entries: [EnginePeer.Id: Entry] = [:]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+    }
+
+    deinit {
+        if self.notificationToken != NOTIFY_TOKEN_INVALID {
+            notify_cancel(self.notificationToken)
+        }
+    }
+
+    /// Configure before opening accounts in the app and every extension. Only the main app
+    /// migrates its previous private defaults; extensions must never overwrite shared policy.
+    public func configureSharedDefaults(appGroupIdentifier: String, migrateFrom legacyDefaults: UserDefaults? = nil) {
+        self.lock.lock()
+        let name = appGroupIdentifier + ".localPrivacy.changed"
+        if let currentName = self.notificationName {
+            precondition(currentName == name)
+            self.lock.unlock()
+            return
+        }
+        guard let defaults = UserDefaults(suiteName: appGroupIdentifier) else {
+            preconditionFailure("Local privacy requires the shared app group")
+        }
+        if let legacyDefaults {
+            for (key, value) in legacyDefaults.dictionaryRepresentation() where key.hasPrefix("localPrivacy.v1.") {
+                if defaults.object(forKey: key) == nil {
+                    defaults.set(value, forKey: key)
+                }
+            }
+            defaults.synchronize()
+        }
+        self.defaults = defaults
+        self.notificationName = name
+        let status = notify_register_dispatch(name, &self.notificationToken, DispatchQueue(label: "LocalPrivacySettings"), { [weak self] _ in
+            self?.reloadSharedPreferences()
+        })
+        precondition(status == NOTIFY_STATUS_OK, "Cannot observe local privacy changes: \(status)")
+        self.lock.unlock()
+        self.reloadSharedPreferences()
+        notify_post(name)
+    }
+
+    private func reloadSharedPreferences() {
+        self.lock.lock()
+        self.defaults.synchronize()
+        var changed: [Entry] = []
+        for (id, entry) in self.entries {
+            let value = self.loadPreferences(id)
+            if entry.value != value {
+                entry.value = value
+                entry.presentationRevision &+= 1
+                entry.pendingValue = value
+                changed.append(entry)
+            }
+        }
+        self.lock.unlock()
+        for entry in changed {
+            self.publishPreferences(entry)
+        }
     }
 
     private func key(_ id: EnginePeer.Id) -> String {
@@ -58,6 +128,12 @@ public final class LocalPrivacySettings {
         if let entry = self.entries[id] {
             return entry
         }
+        let entry = Entry(self.loadPreferences(id))
+        self.entries[id] = entry
+        return entry
+    }
+
+    private func loadPreferences(_ id: EnginePeer.Id) -> LocalPrivacyPreferences {
         let stored = self.defaults.dictionary(forKey: self.key(id)) ?? [:]
         let ids = (stored["approximatePeerIds"] as? [String] ?? []).compactMap { value -> EnginePeer.Id? in
             // PeerId packs a 56-bit identifier and a 3-bit namespace. Ignore damaged defaults
@@ -65,15 +141,18 @@ public final class LocalPrivacySettings {
             guard let value = Int64(value), value >= 0, UInt64(value) >> 59 == 0 else { return nil }
             return EnginePeer.Id(value)
         }
-        let entry = Entry(LocalPrivacyPreferences(
+        return LocalPrivacyPreferences(
             hideOwnPremium: stored["hideOwnPremium"] as? Bool ?? false,
             hideWhen: stored["hideWhen"] as? Bool ?? false,
             // This deliberately does not import legacy, broader Ghost Mode preferences.
             ghostMode: stored["suppressProactiveOnlineStatus"] as? Bool ?? false,
+            forceOffline: stored["forceOffline"] as? Bool ?? false,
+            suppressReadReceipts: stored["suppressReadReceipts"] as? Bool ?? false,
+            suppressTyping: stored["suppressTyping"] as? Bool ?? false,
+            suppressStoryReads: stored["suppressStoryReads"] as? Bool ?? false,
+            scheduleMessages: stored["scheduleMessages"] as? Bool ?? false,
             approximatePeerIds: Set(ids)
-        ))
-        self.entries[id] = entry
-        return entry
+        )
     }
 
     public func current(accountPeerId: EnginePeer.Id) -> LocalPrivacyPreferences {
@@ -97,9 +176,24 @@ public final class LocalPrivacySettings {
             "hideOwnPremium": value.hideOwnPremium,
             "hideWhen": value.hideWhen,
             "suppressProactiveOnlineStatus": value.ghostMode,
+            "forceOffline": value.forceOffline,
+            "suppressReadReceipts": value.suppressReadReceipts,
+            "suppressTyping": value.suppressTyping,
+            "suppressStoryReads": value.suppressStoryReads,
+            "scheduleMessages": value.scheduleMessages,
             "approximatePeerIds": value.approximatePeerIds.map { String($0.toInt64()) }.sorted()
         ] as [String: Any], forKey: self.key(accountPeerId))
         entry.pendingValue = value
+        if let notificationName = self.notificationName {
+            self.defaults.synchronize()
+            notify_post(notificationName)
+        }
+        self.lock.unlock()
+        self.publishPreferences(entry)
+    }
+
+    private func publishPreferences(_ entry: Entry) {
+        self.lock.lock()
         if entry.isEmitting {
             self.lock.unlock()
             return

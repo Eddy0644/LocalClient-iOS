@@ -62,12 +62,16 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
         let dark = argument("-theme", fallback: "light") == "dark"
         let window = UIWindow(windowScene: scene)
         window.overrideUserInterfaceStyle = dark ? .dark : .light
-        window.rootViewController = SettingsHost(
-            language: argument("-language", fallback: "en"),
-            dark: dark,
-            accountPeerId: EnginePeer.Id(Int64(argument("-account", fallback: "900000001")) ?? 900000001),
-            optionalRows: argument("-optional-rows", fallback: "yes") == "yes"
-        )
+        if argument("-proof", fallback: "settings") == "member-presence" {
+            window.rootViewController = MemberPresenceProofHost(dark: dark, selectedApproximation: argument("-approximation", fallback: "native") == "selected", useSearchResults: argument("-surface", fallback: "pane") == "search")
+        } else {
+            window.rootViewController = SettingsHost(
+                language: argument("-language", fallback: "en"),
+                dark: dark,
+                accountPeerId: EnginePeer.Id(Int64(argument("-account", fallback: "900000001")) ?? 900000001),
+                optionalRows: argument("-optional-rows", fallback: "yes") == "yes"
+            )
+        }
         self.window = window
         window.makeKeyAndVisible()
     }
@@ -98,9 +102,7 @@ private final class SettingsHost: UIViewController {
                 presentationData: presentation,
                 updatedPresentationData: .single(presentation),
                 preferences: settings.signal(accountPeerId: accountPeerId),
-                updateGhostMode: { value in settings.update(accountPeerId: accountPeerId) { $0.ghostMode = value } },
-                updateHideOwnPremium: { value in settings.update(accountPeerId: accountPeerId) { $0.hideOwnPremium = value } },
-                updateHideWhen: { value in settings.update(accountPeerId: accountPeerId) { $0.hideWhen = value } },
+                updatePreference: { keyPath, value in settings.update(accountPeerId: accountPeerId) { $0[keyPath: keyPath] = value } },
                 selectPeers: nil
             )
             self?.navigation.pushViewController(controller, animated: true)

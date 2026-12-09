@@ -7,16 +7,18 @@ import MtProtoKit
 class UpdateMessageService: NSObject, NetworkEngineUpdateSink {
     var peerId: PeerId!
     private var ignoresShortSentMessages = false
+    private var onlineActivity: ValuePipe<Void>?
     let pipe: ValuePipe<[UpdateGroup]> = ValuePipe()
     
     override init() {
         super.init()
     }
     
-    convenience init(peerId: PeerId, ignoresShortSentMessages: Bool) {
+    convenience init(peerId: PeerId, ignoresShortSentMessages: Bool, onlineActivity: ValuePipe<Void>? = nil) {
         self.init()
         self.peerId = peerId
         self.ignoresShortSentMessages = ignoresShortSentMessages
+        self.onlineActivity = onlineActivity
     }
     
     func networkSessionDidReset() {
@@ -37,15 +39,18 @@ class UpdateMessageService: NSObject, NetworkEngineUpdateSink {
         switch updates {
             case let .updates(updatesData):
                 let (updates, users, chats, date, seq) = (updatesData.updates, updatesData.users, updatesData.chats, updatesData.date, updatesData.seq)
+                for update in updates { self.reportOwnOnlineStatus(update) }
                 let groups = groupUpdates(updates, users: users, chats: chats, date: date, seqRange: seq == 0 ? nil : SequenceSpan(end: seq, count: 1))
                 self.putNext(groups)
             case let .updatesCombined(updatesCombinedData):
                 let (updates, users, chats, date, seqStart, seq) = (updatesCombinedData.updates, updatesCombinedData.users, updatesCombinedData.chats, updatesCombinedData.date, updatesCombinedData.seqStart, updatesCombinedData.seq)
+                for update in updates { self.reportOwnOnlineStatus(update) }
                 // The container covers seq_start...seq: count = seq - seq_start + 1 (G2).
                 let groups = groupUpdates(updates, users: users, chats: chats, date: date, seqRange: seq == 0 ? nil : SequenceSpan(seqStart: seqStart, seq: seq))
                 self.putNext(groups)
             case let .updateShort(updateShortData):
                 let (update, date) = (updateShortData.update, updateShortData.date)
+                self.reportOwnOnlineStatus(update)
                 let groups = groupUpdates([update], users: [], chats: [], date: date, seqRange: nil)
                 self.putNext(groups)
             case let .updateShortChatMessage(updateShortChatMessageData):
@@ -77,6 +82,14 @@ class UpdateMessageService: NSObject, NetworkEngineUpdateSink {
                 }
                 let (pts, ptsCount) = (updateShortSentMessageData.pts, updateShortSentMessageData.ptsCount)
                 self.pipe.putNext([.updatePts(pts: pts, ptsCount: ptsCount)])
+        }
+    }
+
+    private func reportOwnOnlineStatus(_ update: Api.Update) {
+        if case let .updateUserStatus(data) = update,
+           data.userId == self.peerId.id._internalGetInt64Value(),
+           case .userStatusOnline = data.status {
+            self.onlineActivity?.putNext(())
         }
     }
 }

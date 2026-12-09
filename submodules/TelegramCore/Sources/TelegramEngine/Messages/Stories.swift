@@ -2123,9 +2123,9 @@ func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPi
             }
             #endif
             
-            return account.network.request(Api.functions.stories.incrementStoryViews(peer: inputPeer, id: [id]))
-            |> `catch` { _ -> Signal<Api.Bool, NoError> in
-                return .single(.boolFalse)
+            return localPrivacyReadRequest(accountPeerId: account.peerId, kind: .stories, request: account.network.request(Api.functions.stories.incrementStoryViews(peer: inputPeer, id: [id])))
+            |> `catch` { _ -> Signal<Api.Bool?, NoError> in
+                return .single(nil)
             }
             |> ignoreValues
         }
@@ -2137,10 +2137,9 @@ func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPi
                 ).postboxRepresentation)
             }
             
-            #if DEBUG && false
-            #else
-            _internal_addSynchronizeViewStoriesOperation(peerId: peerId, storyId: id, transaction: transaction)
-            #endif
+            if !LocalPrivacySettings.shared.current(accountPeerId: account.peerId).suppressStoryReads {
+                _internal_addSynchronizeViewStoriesOperation(peerId: peerId, storyId: id, transaction: transaction)
+            }
             
             return transaction.getPeer(peerId).flatMap(apiInputUser)
         }

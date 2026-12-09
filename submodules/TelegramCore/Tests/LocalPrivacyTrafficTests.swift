@@ -1,0 +1,220 @@
+import Foundation
+import XCTest
+import Postbox
+import SwiftSignalKit
+import TelegramApi
+import MtProtoKit
+@testable import TelegramCore
+
+final class LocalPrivacyTrafficTests: XCTestCase {
+    private var fixture: StateSyncFixture!
+    private var server: ScriptedServer!
+    private var network: Network!
+    private var account: Account?
+    private var originalPreferences: LocalPrivacyPreferences!
+    private let accountId = StateSyncFixture.accountPeerId
+    private let peerId = StateSyncFixture.userPeerId(1001)
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        self.fixture = try StateSyncFixture(name: "local-privacy-traffic")
+        self.originalPreferences = LocalPrivacySettings.shared.current(accountPeerId: self.accountId)
+        LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0 = LocalPrivacyPreferences() }
+        self.fixture.seedAccount(state: nil)
+        self.fixture.seedPeers([StateSyncFixture.makeUser(id: self.peerId, accessHash: 42, firstName: "Recipient")])
+        self.server = ScriptedServer()
+        self.network = Network.makeForTesting(engine: self.server, basePath: self.fixture.basePath + "/network", encryptionProvider: UnusedEncryptionProvider())
+        self.network.shouldKeepConnection.set(.single(true))
+    }
+
+    override func tearDown() {
+        self.account = nil
+        self.server?.flush()
+        self.server?.dropHeld()
+        self.network = nil
+        self.server = nil
+        if let fixture = self.fixture { XCTAssertTrue(fixture.close()) }
+        self.fixture = nil
+        if let original = self.originalPreferences {
+            LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0 = original }
+        }
+        super.tearDown()
+    }
+
+    func testReceiptKindsCancelHeldRequestsWithoutReplayingOnDisable() throws {
+        let cases: [(LocalPrivacyReceiptKind, WritableKeyPath<LocalPrivacyPreferences, Bool>, String, () -> Signal<Bool, MTRpcError>)] = [
+            (.messages, \.suppressReadReceipts, "messages.readHistory", {
+                self.network.request(Api.functions.messages.readHistory(peer: .inputPeerSelf, maxId: 12)) |> map { _ in true }
+            }),
+            (.typing, \.suppressTyping, "messages.setTyping", {
+                self.network.request(Api.functions.messages.setTyping(flags: 0, peer: .inputPeerSelf, topMsgId: nil, action: .sendMessageTypingAction)) |> map { _ in true }
+            }),
+            (.stories, \.suppressStoryReads, "stories.readStories", {
+                self.network.request(Api.functions.stories.readStories(peer: .inputPeerSelf, maxId: 12)) |> map { _ in true }
+            })
+        ]
+        for (kind, keyPath, method, request) in cases {
+            self.server.on(method, .hold)
+            let completed = expectation(description: "suppressed \(method) completes locally")
+            let values = SignalRecorder<Bool?>()
+            let disposable = localPrivacyReadRequest(accountPeerId: self.accountId, kind: kind, request: request()).start(next: {
+                values.record($0)
+            }, error: { _ in XCTFail("suppression is not an RPC error") }, completed: { completed.fulfill() })
+            XCTAssertTrue(self.server.waitForRequest(method, count: 1, timeout: 1))
+            let index = try XCTUnwrap(self.server.requests.last?.index)
+            let otherPreferences = LocalPrivacySettings.shared.current(accountPeerId: self.peerId)
+            defer { LocalPrivacySettings.shared.update(accountPeerId: self.peerId) { $0 = otherPreferences } }
+            LocalPrivacySettings.shared.update(accountPeerId: self.peerId) { $0[keyPath: keyPath] = true }
+            XCTAssertEqual(self.server.heldNames, [method], "another account must not cancel this request")
+            LocalPrivacySettings.shared.update(accountPeerId: self.peerId) { $0[keyPath: keyPath] = false }
+            LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0[keyPath: keyPath] = true }
+            wait(for: [completed], timeout: 1)
+            self.server.flush()
+            XCTAssertEqual(values.values.count, 1)
+            XCTAssertNil(values.values[0])
+            XCTAssertTrue(self.server.cancelled.contains(index))
+            XCTAssertTrue(self.server.heldNames.isEmpty)
+            LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0[keyPath: keyPath] = false }
+            XCTAssertFalse(self.server.waitForRequest(method, count: 2, timeout: 0.05))
+            disposable.dispose()
+        }
+    }
+
+    func testSuppressedContentIsConsumedAndViewOnceExpiresWithoutDeferredReceipt() throws {
+        LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0.suppressReadReceipts = true }
+        let id = MessageId(peerId: self.peerId, namespace: Namespaces.Message.Cloud, id: 21)
+        let image = TelegramMediaImage(imageId: MediaId(namespace: Namespaces.Media.CloudImage, id: 1), representations: [], immediateThumbnailData: nil, reference: nil, partialReference: nil, flags: [])
+        self.store(id: id, attributes: [
+            ConsumableContentMessageAttribute(consumed: false),
+            ConsumablePersonalMentionMessageAttribute(consumed: false, pending: false),
+            AutoclearTimeoutMessageAttribute(timeout: viewOnceTimeout, countdownBeginTime: nil)
+        ], media: [image])
+        let _ = self.fixture.wait(_internal_markMessageContentAsConsumedInteractively(postbox: self.fixture.postbox, accountPeerId: self.accountId, messageId: id), timeout: 1)
+        let message = try XCTUnwrap(self.fixture.message(id))
+        XCTAssertEqual(message.attributes.compactMap { $0 as? ConsumableContentMessageAttribute }.first?.consumed, true)
+        let mention = try XCTUnwrap(message.attributes.compactMap { $0 as? ConsumablePersonalMentionMessageAttribute }.first)
+        XCTAssertTrue(mention.consumed)
+        XCTAssertFalse(mention.pending)
+        XCTAssertFalse(message.tags.contains(.unseenPersonalMessage))
+        XCTAssertTrue(message.media.first is TelegramMediaExpiredContent)
+        XCTAssertNotNil(message.attributes.compactMap { $0 as? AutoclearTimeoutMessageAttribute }.first?.countdownBeginTime)
+        XCTAssertEqual(self.contentOperationCount(), 0)
+
+        LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0.suppressReadReceipts = false }
+        let manager = self.fixture.makeStateManager(network: self.network)
+        self.server.on("messages.readMessageContents", .result(Api.messages.AffectedMessages.affectedMessages(.init(pts: 1, ptsCount: 0))))
+        let disposable = managedSynchronizeConsumeMessageContentOperations(postbox: self.fixture.postbox, network: self.network, stateManager: manager).start()
+        defer { disposable.dispose() }
+        XCTAssertFalse(self.server.waitForRequest("messages.readMessageContents", count: 1, timeout: 0.05))
+        let nextId = MessageId(peerId: self.peerId, namespace: Namespaces.Message.Cloud, id: 22)
+        self.store(id: nextId, attributes: [ConsumableContentMessageAttribute(consumed: false)])
+        let _ = self.fixture.wait(_internal_markMessageContentAsConsumedInteractively(postbox: self.fixture.postbox, accountPeerId: self.accountId, messageId: nextId), timeout: 1)
+        XCTAssertTrue(self.server.waitForRequest("messages.readMessageContents", count: 1, timeout: 1))
+        XCTAssertEqual(self.server.requests.first?.payload, Api.functions.messages.readMessageContents(id: [22]).1.makeData())
+        self.fixture.eventually(timeout: 1) { self.contentOperationCount() == 0 }
+    }
+
+    func testDelayedScheduleSurvivesStorageAndRebasesAfterUploadWithoutChangingManualDates() throws {
+        let id = MessageId(peerId: self.peerId, namespace: Namespaces.Message.ScheduledLocal, id: 31)
+        self.store(id: id, attributes: localPrivacyScheduledAttributes([], enabled: true, timestamp: 100, delay: 15))
+        let persisted = try XCTUnwrap(self.fixture.message(id))
+        XCTAssertEqual(localPrivacyAutomaticSchedule(persisted.attributes)?.automaticDelay, 15)
+        self.fixture.transaction { transaction -> Void in
+            let updated = rebaseLocalPrivacySchedule(transaction: transaction, message: persisted, timestamp: 400)
+            XCTAssertEqual(updated.scheduleTime, 415)
+            XCTAssertEqual(updated.timestamp, 415)
+        }
+        let rebased = try XCTUnwrap(self.fixture.message(id))
+        XCTAssertEqual(rebased.scheduleTime, 415)
+        XCTAssertEqual(rebased.timestamp, 415)
+        let manual = try XCTUnwrap(localPrivacyAutomaticSchedule(rebased.attributes)).withUpdatedScheduleTime(scheduleWhenOnlineTimestamp)
+        XCTAssertNil(manual.automaticDelay)
+        let attributes = localPrivacyScheduledAttributes([manual], enabled: true, timestamp: 500, delay: 10)
+        XCTAssertEqual(attributes.count, 1)
+        XCTAssertEqual(localPrivacyRequestScheduleTime(manual, timestamp: 500), scheduleWhenOnlineTimestamp)
+        for delay in [Int32(10), Int32(20)] {
+            let automatic = try XCTUnwrap(localPrivacyAutomaticSchedule(localPrivacyScheduledAttributes([], enabled: true, timestamp: 500, delay: delay)))
+            XCTAssertEqual(localPrivacyRequestScheduleTime(automatic, timestamp: 900), 900 + delay)
+        }
+    }
+
+    func testAutomaticSendReachesTheServerAsAScheduledMessage() throws {
+        LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0.scheduleMessages = true }
+        let account = self.makeAccount()
+        self.server.on("messages.sendMessage", .hold)
+        let before = self.network.getApproximateRemoteTimestamp()
+        let id = try self.enqueueText(account: account, attributes: [])
+        XCTAssertEqual(id.namespace, Namespaces.Message.ScheduledLocal)
+        XCTAssertTrue(self.server.waitForRequest("messages.sendMessage", count: 1, timeout: 2))
+        let message = try XCTUnwrap(self.fixture.message(id))
+        let schedule = try XCTUnwrap(localPrivacyAutomaticSchedule(message.attributes))
+        XCTAssertTrue((10 ... 20).contains(try XCTUnwrap(schedule.automaticDelay)))
+        XCTAssertGreaterThanOrEqual(schedule.scheduleTime, before + 10)
+        XCTAssertLessThanOrEqual(schedule.scheduleTime, self.network.getApproximateRemoteTimestamp() + 20)
+        try self.assertTextRequest(message, scheduleTime: schedule.scheduleTime)
+    }
+
+    func testManualSendDateIsNotReplacedByTheAutomaticDelay() throws {
+        LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0.scheduleMessages = true }
+        let account = self.makeAccount()
+        self.server.on("messages.sendMessage", .hold)
+        let date = self.network.getApproximateRemoteTimestamp() + 3600
+        let id = try self.enqueueText(account: account, attributes: [OutgoingScheduleInfoMessageAttribute(scheduleTime: date, repeatPeriod: nil)])
+        XCTAssertTrue(self.server.waitForRequest("messages.sendMessage", count: 1, timeout: 2))
+        let message = try XCTUnwrap(self.fixture.message(id))
+        XCTAssertNil(localPrivacyAutomaticSchedule(message.attributes))
+        XCTAssertEqual(message.scheduleTime, date)
+        try self.assertTextRequest(message, scheduleTime: date)
+    }
+
+    func testUnsupportedBotSendFailsLocallyInsteadOfSendingImmediately() throws {
+        let bot = TelegramUser(id: self.peerId, accessHash: .personal(42), firstName: "Bot", lastName: nil, username: nil, phone: nil, photo: [], botInfo: BotUserInfo(flags: [], inlinePlaceholder: nil), restrictionInfo: nil, flags: [], emojiStatus: nil, usernames: [], storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
+        self.fixture.seedPeers([bot])
+        LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0.scheduleMessages = true }
+        let id = try self.enqueueText(account: self.makeAccount(), attributes: [])
+        let message = try XCTUnwrap(self.fixture.message(id))
+        XCTAssertEqual(id.namespace, Namespaces.Message.Local)
+        XCTAssertTrue(message.flags.contains(.Failed))
+        XCTAssertFalse(message.flags.contains(.Unsent))
+        XCTAssertNil(message.scheduleTime)
+        XCTAssertFalse(self.server.waitForRequest("messages.sendMessage", count: 1, timeout: 0.1))
+    }
+
+    private func makeAccount() -> Account {
+        let arguments = NetworkInitializationArguments(apiId: 1, apiHash: "privacy-test", languagesCategory: "ios", appVersion: "test", voipMaxLayer: 0, voipVersions: [], appData: .single(nil), externalRequestVerificationStream: .never(), externalRecaptchaRequestVerification: { _, _ in .never() }, autolockDeadine: .single(nil), encryptionProvider: UnusedEncryptionProvider(), deviceModelName: nil, useBetaFeatures: false, isICloudEnabled: false)
+        let account = Account(accountManager: self.fixture.accountManager, id: AccountRecordId(rawValue: 1), basePath: self.fixture.basePath, testingEnvironment: false, postbox: self.fixture.postbox, network: self.network, networkArguments: arguments, peerId: self.accountId, auxiliaryMethods: StateSyncFixture.makeAuxiliaryMethods(), supplementary: true, isSupportUser: false)
+        self.account = account
+        self.network.shouldKeepConnection.set(.single(true))
+        return account
+    }
+
+    private func enqueueText(account: Account, attributes: [MessageAttribute]) throws -> MessageId {
+        let message = EnqueueMessage.message(text: "Delayed message", attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+        let ids = try XCTUnwrap(self.fixture.wait(enqueueMessages(account: account, peerId: self.peerId, messages: [message]), timeout: 2))
+        return try XCTUnwrap(ids.first ?? nil)
+    }
+
+    private func assertTextRequest(_ message: Message, scheduleTime: Int32) throws {
+        let uniqueId = try XCTUnwrap(message.attributes.compactMap { $0 as? OutgoingMessageInfoAttribute }.first?.uniqueId)
+        let request = Api.functions.messages.sendMessage(flags: (1 << 7) | (1 << 10), peer: .inputPeerUser(.init(userId: self.peerId.id._internalGetInt64Value(), accessHash: 42)), replyTo: nil, message: message.text, randomId: uniqueId, replyMarkup: nil, entities: nil, scheduleDate: scheduleTime, scheduleRepeatPeriod: nil, sendAs: nil, quickReplyShortcut: nil, effect: nil, allowPaidStars: nil, suggestedPost: nil, richMessage: nil)
+        XCTAssertEqual(self.server.requests.filter { $0.name == "messages.sendMessage" }.map(\.payload), [request.1.makeData()])
+    }
+
+    private func store(id: MessageId, attributes: [MessageAttribute], media: [Media] = []) {
+        self.fixture.transaction { transaction -> Void in
+            let message = StoreMessage(id: id, customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: nil, timestamp: 100, flags: [.Incoming], tags: [.unseenPersonalMessage], globalTags: [], localTags: [], forwardInfo: nil, authorId: self.peerId, text: "Privacy regression", attributes: attributes, media: media)
+            let _ = transaction.addMessages([message], location: .Random)
+        }
+    }
+
+    private func contentOperationCount() -> Int {
+        return self.fixture.transaction { transaction -> Int in
+            var count = 0
+            transaction.operationLogEnumerateEntries(peerId: self.peerId, tag: OperationLogTags.SynchronizeConsumeMessageContents) { _ in
+                count += 1
+                return true
+            }
+            return count
+        } ?? -1
+    }
+}

@@ -124,6 +124,18 @@ Scenarios live in `Sources/HarnessScenario.swift`. Current: `empty`, `one-paragr
 `two-paragraphs`. Add one there and give it a name a test can spell; "the one with a table" is not
 a contract.
 
+`keyboard-lifetime` adds Dismiss input / Leave page and a Page action button at its keyboard-hidden
+position. `HarnessKeyboardLifetimeTests` deterministically exercises the real panel's installed
+50/300 ms tap callbacks across UIKit resign/refocus, another input taking focus, panel replacement,
+and a live custom input view. `HarnessKeyboardLifetimeUITests` requires a visible software keyboard
+(disconnect the simulator hardware keyboard), touches the formerly occluded Page action after each
+of three dismissal cycles, navigates away/back, and types again. Record that UI class with
+`simctl io recordVideo`; its screenshot attachments label resting, focused, dismissed/page-accessible,
+destination, and returned/refocused frames. After dismissal the keyboard must remain absent beyond
+300 ms, the composer must return to its original vertical position, and Page action must accept the
+touch without leaving/reopening the page. This proves real UIKit keyboard lifetime in the harness;
+ChatControllerNode's inset/animation behavior still needs the real-chat check described above.
+
 The chat is a 1:1 conversation with a synthetic peer, `HarnessPanelHost.chatPeer` ("Harness Chat"),
 not Saved Messages; the placeholder and anything else keyed on the rendered peer come from it.
 

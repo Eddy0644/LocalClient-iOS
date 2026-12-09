@@ -717,8 +717,15 @@ public final class ChannelMembersSearchContainerNode: SearchDisplayControllerCon
                         foundMembers = .single([])
                     case .inviteActions:
                         foundGroupMembers = .single([])
-                        foundMembers = context.engine.peers.channelMembers(peerId: peerId, category: .recent(.search(query)))
-                        |> map { $0 ?? [] }
+                        foundMembers = Signal { subscriber in
+                            let (disposable, _) = context.peerChannelMemberCategoriesContextsManager.recent(engine: context.engine, accountPeerId: context.account.peerId, peerId: peerId, searchQuery: query, updated: { state in
+                                if case .ready = state.loadingState {
+                                    subscriber.putNext(state.list)
+                                }
+                            })
+                            return disposable
+                        }
+                        |> runOn(Queue.mainQueue())
                 case .searchAdmins:
                     foundGroupMembers = Signal { subscriber in
                         let (disposable, _) = context.peerChannelMemberCategoriesContextsManager.admins(engine: context.engine, accountPeerId: context.account.peerId, peerId: peerId, searchQuery: query, updated: { state in
@@ -734,7 +741,6 @@ public final class ChannelMembersSearchContainerNode: SearchDisplayControllerCon
                         let (disposable, _) = context.peerChannelMemberCategoriesContextsManager.restricted(engine: context.engine, accountPeerId: context.account.peerId, peerId: peerId, searchQuery: query, updated: { state in
                             if case .ready = state.loadingState {
                                 subscriber.putNext(state.list)
-                                subscriber.putCompletion()
                             }
                         })
                         return disposable
@@ -756,7 +762,6 @@ public final class ChannelMembersSearchContainerNode: SearchDisplayControllerCon
                         let (disposable, _) = context.peerChannelMemberCategoriesContextsManager.banned(engine: context.engine, accountPeerId: context.account.peerId, peerId: peerId, searchQuery: query, updated: { state in
                             if case .ready = state.loadingState {
                                 subscriber.putNext(state.list)
-                                subscriber.putCompletion()
                             }
                         })
                         return disposable
@@ -1028,7 +1033,7 @@ public final class ChannelMembersSearchContainerNode: SearchDisplayControllerCon
                     }
                     return entries
                 }
-            } else if let group = peerView.peers[peerId] as? TelegramGroup, let cachedData = peerView.cachedData as? CachedGroupData {
+            } else if let group = peerView.peers[peerId] as? TelegramGroup {
                 updateActivity(true)
                 let foundGroupMembers: Signal<[RenderedChannelParticipant], NoError>
                 let foundMembers: Signal<[RenderedChannelParticipant], NoError>
@@ -1036,47 +1041,43 @@ public final class ChannelMembersSearchContainerNode: SearchDisplayControllerCon
                 
                 switch mode {
                     case .searchMembers, .banAndPromoteActions:
-                        var matchingMembers: [RenderedChannelParticipant] = []
-                        if let participants = cachedData.participants {
-                            for participant in participants.participants {
-                                guard let peer = peerView.peers[participant.peerId] else {
-                                    continue
-                                }
-                                if !peer.indexName.matchesByTokens(query.lowercased()) {
-                                    continue
-                                }
+                        foundGroupMembers = context.account.postbox.peerView(id: peerId)
+                        |> map { peerView -> [RenderedChannelParticipant] in
+                            var matchingMembers: [RenderedChannelParticipant] = []
+                            if let group = peerView.peers[peerId] as? TelegramGroup, let participants = (peerView.cachedData as? CachedGroupData)?.participants {
                                 var creatorPeer: EnginePeer?
                                 for participant in participants.participants {
-                                    if let peer = peerView.peers[participant.peerId] {
-                                        switch participant {
-                                            case .creator:
-                                                creatorPeer = EnginePeer(peer)
-                                            default:
-                                                break
-                                        }
+                                    if case .creator = participant, let peer = peerView.peers[participant.peerId] {
+                                        creatorPeer = EnginePeer(peer)
+                                        break
                                     }
                                 }
-                                
-                                let renderedParticipant: RenderedChannelParticipant
-                                switch participant {
-                                    case .creator:
-                                        renderedParticipant = RenderedChannelParticipant(participant: .creator(id: peer.id, adminInfo: nil, rank: nil), peer: EnginePeer(peer))
-                                    case .admin:
-                                        var peers: [EnginePeer.Id: EnginePeer] = [:]
-                                        if let creator = creatorPeer {
-                                            peers[creator.id] = creator
-                                        }
-                                        peers[peer.id] = EnginePeer(peer)
-                                        renderedParticipant = RenderedChannelParticipant(participant: .member(id: peer.id, invitedAt: 0, adminInfo: ChannelParticipantAdminInfo(rights: TelegramChatAdminRights(rights: TelegramChatAdminRightsFlags.peerSpecific(peer: .legacyGroup(group))), promotedBy: creatorPeer?.id ?? context.account.peerId, canBeEditedByAccountPeer: creatorPeer?.id == context.account.peerId), banInfo: nil, rank: nil, subscriptionUntilDate: nil), peer: EnginePeer(peer), peers: peers)
-                                    case .member:
-                                        var peers: [EnginePeer.Id: EnginePeer] = [:]
-                                        peers[peer.id] = EnginePeer(peer)
-                                        renderedParticipant = RenderedChannelParticipant(participant: .member(id: peer.id, invitedAt: 0, adminInfo: nil, banInfo: nil, rank: nil, subscriptionUntilDate: nil), peer: EnginePeer(peer), peers: peers)
+                                for participant in participants.participants {
+                                    guard let peer = peerView.peers[participant.peerId], peer.indexName.matchesByTokens(query.lowercased()) else {
+                                        continue
+                                    }
+                                    let presences = peerView.peerPresences[peer.id].map { [peer.id: $0] } ?? [:]
+                                    let renderedParticipant: RenderedChannelParticipant
+                                    switch participant {
+                                        case .creator:
+                                            renderedParticipant = RenderedChannelParticipant(participant: .creator(id: peer.id, adminInfo: nil, rank: nil), peer: EnginePeer(peer), presences: presences)
+                                        case .admin:
+                                            var peers: [EnginePeer.Id: EnginePeer] = [:]
+                                            if let creator = creatorPeer {
+                                                peers[creator.id] = creator
+                                            }
+                                            peers[peer.id] = EnginePeer(peer)
+                                            renderedParticipant = RenderedChannelParticipant(participant: .member(id: peer.id, invitedAt: 0, adminInfo: ChannelParticipantAdminInfo(rights: TelegramChatAdminRights(rights: TelegramChatAdminRightsFlags.peerSpecific(peer: .legacyGroup(group))), promotedBy: creatorPeer?.id ?? context.account.peerId, canBeEditedByAccountPeer: creatorPeer?.id == context.account.peerId), banInfo: nil, rank: nil, subscriptionUntilDate: nil), peer: EnginePeer(peer), peers: peers, presences: presences)
+                                        case .member:
+                                            var peers: [EnginePeer.Id: EnginePeer] = [:]
+                                            peers[peer.id] = EnginePeer(peer)
+                                            renderedParticipant = RenderedChannelParticipant(participant: .member(id: peer.id, invitedAt: 0, adminInfo: nil, banInfo: nil, rank: nil, subscriptionUntilDate: nil), peer: EnginePeer(peer), peers: peers, presences: presences)
+                                    }
+                                    matchingMembers.append(renderedParticipant)
                                 }
-                                matchingMembers.append(renderedParticipant)
                             }
+                            return matchingMembers
                         }
-                        foundGroupMembers = .single(matchingMembers)
                         foundMembers = .single([])
                     case .inviteActions:
                         foundGroupMembers = .single([])

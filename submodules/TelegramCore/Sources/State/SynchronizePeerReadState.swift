@@ -272,8 +272,8 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
             // A rejected push must not be retried: the operation is only cleared once it
             // succeeds, so a permanent rejection would loop without end. The cloud branches
             // below drop their errors the same way.
-            return network.request(Api.functions.messages.readEncryptedHistory(peer: inputPeer, maxDate: maxIncomingReadIndex.timestamp))
-            |> `catch` { _ -> Signal<Api.Bool, NoError> in
+            return localPrivacyReadRequest(accountPeerId: stateManager.accountPeerId, request: network.request(Api.functions.messages.readEncryptedHistory(peer: inputPeer, maxDate: maxIncomingReadIndex.timestamp)))
+            |> `catch` { _ -> Signal<Api.Bool?, NoError> in
                 return .complete()
             }
             |> mapToSignal { _ -> Signal<PeerReadState, NoError> in
@@ -290,8 +290,8 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
                 let (channelId, accessHash) = (inputPeerChannelData.channelId, inputPeerChannelData.accessHash)
                 switch readState {
                 case let .idBased(maxIncomingReadId, _, _, _, markedUnread):
-                    var pushSignal: Signal<Void, NoError> = network.request(Api.functions.channels.readHistory(channel: Api.InputChannel.inputChannel(.init(channelId: channelId, accessHash: accessHash)), maxId: maxIncomingReadId))
-                    |> `catch` { _ -> Signal<Api.Bool, NoError> in
+                    var pushSignal: Signal<Void, NoError> = localPrivacyReadRequest(accountPeerId: stateManager.accountPeerId, request: network.request(Api.functions.channels.readHistory(channel: Api.InputChannel.inputChannel(.init(channelId: channelId, accessHash: accessHash)), maxId: maxIncomingReadId)))
+                    |> `catch` { _ -> Signal<Api.Bool?, NoError> in
                         return .complete()
                     }
                     |> mapToSignal { _ -> Signal<Void, NoError> in
@@ -320,8 +320,7 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
             default:
                 switch readState {
                 case let .idBased(maxIncomingReadId, _, _, _, markedUnread):
-                    var pushSignal: Signal<Void, NoError> = network.request(Api.functions.messages.readHistory(peer: inputPeer, maxId: maxIncomingReadId))
-                    |> map(Optional.init)
+                    var pushSignal: Signal<Void, NoError> = localPrivacyReadRequest(accountPeerId: stateManager.accountPeerId, request: network.request(Api.functions.messages.readHistory(peer: inputPeer, maxId: maxIncomingReadId)))
                     |> `catch` { _ -> Signal<Api.messages.AffectedMessages?, NoError> in
                         return .single(nil)
                     }

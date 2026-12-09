@@ -292,7 +292,7 @@ private struct ViewCountContextState {
 
 public final class AccountViewTracker {
     weak var account: Account?
-    private let accountPeerId: PeerId
+    let accountPeerId: PeerId
     private let queue = Queue()
     private var nextViewId: Int32 = 0
     
@@ -985,12 +985,12 @@ public final class AccountViewTracker {
                                 let request: Signal<Bool, MTRpcError>
                                 switch inputPeer {
                                 case .inputPeerChat, .inputPeerSelf, .inputPeerUser:
-                                    request = account.network.request(Api.functions.messages.readMessageContents(id: messageIds.map { $0.id }))
-                                    |> map { _ in true }
+                                    request = localPrivacyReadRequest(accountPeerId: account.peerId, request: account.network.request(Api.functions.messages.readMessageContents(id: messageIds.map { $0.id })))
+                                    |> map { $0 != nil }
                                 case let .inputPeerChannel(inputPeerChannelData):
                                     let (channelId, accessHash) = (inputPeerChannelData.channelId, inputPeerChannelData.accessHash)
-                                    request = account.network.request(Api.functions.channels.readMessageContents(channel: .inputChannel(.init(channelId: channelId, accessHash: accessHash)), id: messageIds.map { $0.id }))
-                                    |> map { _ in true }
+                                    request = localPrivacyReadRequest(accountPeerId: account.peerId, request: account.network.request(Api.functions.channels.readMessageContents(channel: .inputChannel(.init(channelId: channelId, accessHash: accessHash)), id: messageIds.map { $0.id })))
+                                    |> map { $0 != nil }
                                 default:
                                     return .complete()
                                 }

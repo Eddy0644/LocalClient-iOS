@@ -59,8 +59,8 @@ final class AccountPresenceManagerTests: XCTestCase {
         super.tearDown()
     }
 
-    private func startManager(accountPeerId: PeerId? = nil, network: Network? = nil, onlineRefreshInterval: Double = 30.0) {
-        self.managers.append(AccountPresenceManager(accountPeerId: accountPeerId ?? self.accountId, shouldKeepOnlinePresence: self.foreground.get(), network: network ?? self.network, settings: self.settings, queue: self.queue, onlineRefreshInterval: onlineRefreshInterval))
+    private func startManager(accountPeerId: PeerId? = nil, network: Network? = nil, onlineRefreshInterval: Double = 30.0, automaticOfflineDelay: Double = 0.05) {
+        self.managers.append(AccountPresenceManager(accountPeerId: accountPeerId ?? self.accountId, shouldKeepOnlinePresence: self.foreground.get(), network: network ?? self.network, settings: self.settings, queue: self.queue, onlineRefreshInterval: onlineRefreshInterval, automaticOfflineDelay: automaticOfflineDelay))
         self.drain()
     }
 
@@ -220,5 +220,55 @@ final class AccountPresenceManagerTests: XCTestCase {
         let count = self.server.requests.count
         XCTAssertEqual(self.server.requests.last?.payload, Api.functions.account.updateStatus(offline: .boolTrue).1.makeData())
         XCTAssertFalse(self.server.waitForRequest(Self.statusMethod, count: count + 1, timeout: 0.15), "background kept refreshing online presence")
+    }
+
+    func testAutomaticOfflineOnColdLaunchAndAfterRealActivityWithoutIdleHeartbeat() {
+        self.settings.update(accountPeerId: self.accountId) {
+            $0.ghostMode = true
+            $0.forceOffline = true
+        }
+        self.foreground.set(true)
+        self.startManager()
+        self.assertStatuses([true])
+        self.server.on("messages.setTyping", .result(Api.Bool.boolTrue))
+        let result = self.fixture.wait(self.network.request(Api.functions.messages.setTyping(flags: 0, peer: .inputPeerSelf, topMsgId: nil, action: .sendMessageTypingAction))
+        |> map { _ in true }
+        |> `catch` { _ -> Signal<Bool, NoError> in .single(false) }, timeout: 1.0)
+        XCTAssertEqual(result, true)
+        XCTAssertTrue(self.server.waitForRequest(Self.statusMethod, count: 2, timeout: 1.0))
+        self.drain()
+        self.assertStatuses([true, true])
+        XCTAssertFalse(self.server.waitForRequest(Self.statusMethod, count: 3, timeout: 0.15))
+    }
+
+    func testOwnOnlineUpdateGoesOfflineButOtherPeersDoNotTriggerIt() {
+        self.settings.update(accountPeerId: self.accountId) {
+            $0.ghostMode = true
+            $0.forceOffline = true
+        }
+        self.startManager()
+        let service = UpdateMessageService(peerId: self.accountId, ignoresShortSentMessages: false, onlineActivity: self.network.accountPresenceActivity)
+        let now = self.network.getApproximateRemoteTimestamp()
+        service.addUpdates(.updateShort(.init(update: .updateUserStatus(.init(userId: self.otherAccountId.id._internalGetInt64Value(), status: .userStatusOnline(.init(expires: now + 60)))), date: now)))
+        XCTAssertFalse(self.server.waitForRequest(Self.statusMethod, count: 2, timeout: 0.15))
+        service.addUpdates(.updateShort(.init(update: .updateUserStatus(.init(userId: self.accountId.id._internalGetInt64Value(), status: .userStatusOnline(.init(expires: now + 60)))), date: now)))
+        XCTAssertTrue(self.server.waitForRequest(Self.statusMethod, count: 2, timeout: 1.0))
+        self.drain()
+        self.assertStatuses([true, true])
+    }
+
+    func testDisablingAutomaticOfflineCancelsPendingActionAndRemainsAccountLocal() {
+        self.settings.update(accountPeerId: self.accountId) { $0.forceOffline = true }
+        self.startManager(automaticOfflineDelay: 0.1)
+        self.network.accountPresenceActivity.putNext(())
+        self.drain()
+        self.settings.update(accountPeerId: self.accountId) { $0.forceOffline = false }
+        self.drain()
+        XCTAssertFalse(self.server.waitForRequest(Self.statusMethod, count: 2, timeout: 0.2))
+        self.settings.update(accountPeerId: self.otherAccountId) { $0.forceOffline = true }
+        self.network.accountPresenceActivity.putNext(())
+        self.drain()
+        XCTAssertFalse(self.server.waitForRequest(Self.statusMethod, count: 2, timeout: 0.2))
+        self.assertStatuses([true])
     }
 }

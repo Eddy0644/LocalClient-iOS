@@ -53,6 +53,46 @@ public struct ChannelMemberListState {
     public var loadingState: ChannelMemberListLoadingState
 }
 
+// Membership comes from the paginated category cache, but presence must keep following the
+// account's Postbox while a list is open, including activity-only and local-policy updates.
+func channelMemberListStateWithPeerUpdates(postbox: Postbox, state: ChannelMemberListState) -> Signal<ChannelMemberListState, NoError> {
+    let peerIds = state.list.map(\.peer.id)
+    let storyKey: PostboxViewKey = .peerStoryStats(peerIds: Set(peerIds))
+    return combineLatest(postbox.multiplePeersView(peerIds), postbox.combinedView(keys: [storyKey]))
+    |> map { peerView, views -> ChannelMemberListState in
+        var state = state
+        for index in state.list.indices {
+            let participant = state.list[index]
+            let id = participant.peer.id
+            let peer = peerView.peers[id].map(EnginePeer.init) ?? participant.peer
+            let presence = peerView.presences[id]
+            let presenceChanged: Bool
+            switch (participant.presences[id], presence) {
+            case let (previous?, updated?):
+                presenceChanged = !previous.isEqual(to: updated)
+            case (nil, nil):
+                presenceChanged = false
+            default:
+                presenceChanged = true
+            }
+            let peerChanged = participant.peer != peer
+            if peerChanged || presenceChanged {
+                var presences = participant.presences
+                presences[id] = presence
+                var peers = participant.peers
+                if peerChanged, peers[id] != nil {
+                    peers[id] = peer
+                }
+                state.list[index] = RenderedChannelParticipant(participant: participant.participant, peer: peer, peers: peers, presences: presences)
+            }
+        }
+        if let view = views.views[storyKey] as? PeerStoryStatsView {
+            state.peerStoryStats = view.storyStats
+        }
+        return state
+    }
+}
+
 enum ChannelMemberListCategory {
     case recent
     case recentSearch(String)
@@ -132,16 +172,7 @@ private final class ChannelMemberSingleCategoryListContext: ChannelMemberCategor
         let postbox = self.postbox
         return self.listStatePromise.get()
         |> mapToSignal { state -> Signal<ChannelMemberListState, NoError> in
-            let key: PostboxViewKey = .peerStoryStats(peerIds: Set(state.list.map(\.peer.id)))
-            return postbox.combinedView(keys: [key])
-            |> map { views -> ChannelMemberListState in
-                var state = state
-                if let view = views.views[key] as? PeerStoryStatsView {
-                    state.peerStoryStats = view.storyStats
-                }
-                
-                return state
-            }
+            return channelMemberListStateWithPeerUpdates(postbox: postbox, state: state)
         }
     }
     

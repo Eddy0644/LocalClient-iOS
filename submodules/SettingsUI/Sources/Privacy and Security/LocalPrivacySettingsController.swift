@@ -7,21 +7,22 @@ import ItemListUI
 import AccountContext
 
 private final class LocalPrivacyControllerArguments {
-    let updateGhostMode: (Bool) -> Void
-    let updateHideOwnPremium: (Bool) -> Void
-    let updateHideWhen: (Bool) -> Void
+    let updatePreference: (WritableKeyPath<LocalPrivacyPreferences, Bool>, Bool) -> Void
     let selectPeers: (() -> Void)?
 
-    init(updateGhostMode: @escaping (Bool) -> Void, updateHideOwnPremium: @escaping (Bool) -> Void, updateHideWhen: @escaping (Bool) -> Void, selectPeers: (() -> Void)?) {
-        self.updateGhostMode = updateGhostMode
-        self.updateHideOwnPremium = updateHideOwnPremium
-        self.updateHideWhen = updateHideWhen
+    init(updatePreference: @escaping (WritableKeyPath<LocalPrivacyPreferences, Bool>, Bool) -> Void, selectPeers: (() -> Void)?) {
+        self.updatePreference = updatePreference
         self.selectPeers = selectPeers
     }
 }
 
 private enum LocalPrivacyEntry: ItemListNodeEntry {
     case ghostMode(PresentationTheme, String, Bool)
+    case forceOffline(PresentationTheme, String, Bool)
+    case suppressReadReceipts(PresentationTheme, String, Bool)
+    case suppressTyping(PresentationTheme, String, Bool)
+    case suppressStoryReads(PresentationTheme, String, Bool)
+    case scheduleMessages(PresentationTheme, String, Bool)
     case ghostInfo(PresentationTheme, String)
     case hideOwnPremium(PresentationTheme, String, Bool)
     case premiumInfo(PresentationTheme, String)
@@ -33,7 +34,7 @@ private enum LocalPrivacyEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case .ghostMode, .ghostInfo:
+        case .ghostMode, .forceOffline, .suppressReadReceipts, .suppressTyping, .suppressStoryReads, .scheduleMessages, .ghostInfo:
             return 0
         case .hideOwnPremium, .premiumInfo:
             return 1
@@ -50,28 +51,43 @@ private enum LocalPrivacyEntry: ItemListNodeEntry {
         switch self {
         case .ghostMode:
             return 0
-        case .ghostInfo:
+        case .forceOffline:
             return 1
-        case .hideOwnPremium:
+        case .suppressReadReceipts:
             return 2
-        case .premiumInfo:
+        case .suppressTyping:
             return 3
-        case .hideWhen:
+        case .suppressStoryReads:
             return 4
-        case .whenInfo:
+        case .scheduleMessages:
             return 5
-        case .approximatePeers:
+        case .ghostInfo:
             return 6
-        case .presenceInfo:
+        case .hideOwnPremium:
             return 7
-        case .localInfo:
+        case .premiumInfo:
             return 8
+        case .hideWhen:
+            return 9
+        case .whenInfo:
+            return 10
+        case .approximatePeers:
+            return 11
+        case .presenceInfo:
+            return 12
+        case .localInfo:
+            return 13
         }
     }
 
     static func ==(lhs: LocalPrivacyEntry, rhs: LocalPrivacyEntry) -> Bool {
         switch (lhs, rhs) {
         case let (.ghostMode(lhsTheme, lhsText, lhsValue), .ghostMode(rhsTheme, rhsText, rhsValue)),
+             let (.forceOffline(lhsTheme, lhsText, lhsValue), .forceOffline(rhsTheme, rhsText, rhsValue)),
+             let (.suppressReadReceipts(lhsTheme, lhsText, lhsValue), .suppressReadReceipts(rhsTheme, rhsText, rhsValue)),
+             let (.suppressTyping(lhsTheme, lhsText, lhsValue), .suppressTyping(rhsTheme, rhsText, rhsValue)),
+             let (.suppressStoryReads(lhsTheme, lhsText, lhsValue), .suppressStoryReads(rhsTheme, rhsText, rhsValue)),
+             let (.scheduleMessages(lhsTheme, lhsText, lhsValue), .scheduleMessages(rhsTheme, rhsText, rhsValue)),
              let (.hideOwnPremium(lhsTheme, lhsText, lhsValue), .hideOwnPremium(rhsTheme, rhsText, rhsValue)),
              let (.hideWhen(lhsTheme, lhsText, lhsValue), .hideWhen(rhsTheme, rhsText, rhsValue)):
             return lhsTheme === rhsTheme && lhsText == rhsText && lhsValue == rhsValue
@@ -96,11 +112,21 @@ private enum LocalPrivacyEntry: ItemListNodeEntry {
         let arguments = arguments as! LocalPrivacyControllerArguments
         switch self {
         case let .ghostMode(_, text, value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: arguments.updateGhostMode)
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { arguments.updatePreference(\.ghostMode, $0) })
+        case let .forceOffline(_, text, value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { arguments.updatePreference(\.forceOffline, $0) })
+        case let .suppressReadReceipts(_, text, value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { arguments.updatePreference(\.suppressReadReceipts, $0) })
+        case let .suppressTyping(_, text, value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { arguments.updatePreference(\.suppressTyping, $0) })
+        case let .suppressStoryReads(_, text, value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { arguments.updatePreference(\.suppressStoryReads, $0) })
+        case let .scheduleMessages(_, text, value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { arguments.updatePreference(\.scheduleMessages, $0) })
         case let .hideOwnPremium(_, text, value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: arguments.updateHideOwnPremium)
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { arguments.updatePreference(\.hideOwnPremium, $0) })
         case let .hideWhen(_, text, value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: arguments.updateHideWhen)
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, sectionId: self.section, style: .blocks, updated: { arguments.updatePreference(\.hideWhen, $0) })
         case let .approximatePeers(_, text, count):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text, enabled: arguments.selectPeers != nil, label: count, sectionId: self.section, style: .blocks, action: arguments.selectPeers)
         case let .ghostInfo(_, text), let .premiumInfo(_, text), let .whenInfo(_, text), let .presenceInfo(_, text), let .localInfo(_, text):
@@ -122,18 +148,21 @@ func localPrivacySettingsController(
     presentationData: ItemListPresentationData,
     updatedPresentationData: Signal<ItemListPresentationData, NoError>,
     preferences: Signal<LocalPrivacyPreferences, NoError>,
-    updateGhostMode: @escaping (Bool) -> Void,
-    updateHideOwnPremium: @escaping (Bool) -> Void,
-    updateHideWhen: @escaping (Bool) -> Void,
+    updatePreference: @escaping (WritableKeyPath<LocalPrivacyPreferences, Bool>, Bool) -> Void,
     selectPeers: (() -> Void)?
 ) -> ItemListController {
-    let arguments = LocalPrivacyControllerArguments(updateGhostMode: updateGhostMode, updateHideOwnPremium: updateHideOwnPremium, updateHideWhen: updateHideWhen, selectPeers: selectPeers)
+    let arguments = LocalPrivacyControllerArguments(updatePreference: updatePreference, selectPeers: selectPeers)
     let state = combineLatest(updatedPresentationData, preferences)
     |> deliverOnMainQueue
     |> map { presentationData, preferences -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let strings = LocalSettingsStrings(strings: presentationData.strings)
         let entries: [LocalPrivacyEntry] = [
             .ghostMode(presentationData.theme, strings[.ghostMode], preferences.ghostMode),
+            .forceOffline(presentationData.theme, strings[.forceOffline], preferences.forceOffline),
+            .suppressReadReceipts(presentationData.theme, strings[.suppressReadReceipts], preferences.suppressReadReceipts),
+            .suppressTyping(presentationData.theme, strings[.suppressTyping], preferences.suppressTyping),
+            .suppressStoryReads(presentationData.theme, strings[.suppressStoryReads], preferences.suppressStoryReads),
+            .scheduleMessages(presentationData.theme, strings[.scheduleMessages], preferences.scheduleMessages),
             .ghostInfo(presentationData.theme, strings[.ghostInfo]),
             .hideOwnPremium(presentationData.theme, strings[.hideOwnPremium], preferences.hideOwnPremium),
             .premiumInfo(presentationData.theme, strings[.premiumInfo]),
@@ -163,12 +192,8 @@ func localPrivacySettingsController(context: AccountContext) -> ViewController {
 
     let controller = localPrivacySettingsController(presentationData: ItemListPresentationData(context.sharedContext.currentPresentationData.with { $0 }), updatedPresentationData: context.sharedContext.presentationData |> map(ItemListPresentationData.init), preferences: settings.signal(accountPeerId: accountPeerId) |> afterDisposed {
         actionsDisposable.dispose()
-    }, updateGhostMode: { value in
-        settings.update(accountPeerId: accountPeerId) { $0.ghostMode = value }
-    }, updateHideOwnPremium: { value in
-        settings.update(accountPeerId: accountPeerId) { $0.hideOwnPremium = value }
-    }, updateHideWhen: { value in
-        settings.update(accountPeerId: accountPeerId) { $0.hideWhen = value }
+    }, updatePreference: { keyPath, value in
+        settings.update(accountPeerId: accountPeerId) { $0[keyPath: keyPath] = value }
     }, selectPeers: {
         let selectedPeerIds = settings.current(accountPeerId: accountPeerId).approximatePeerIds
         let strings = LocalSettingsStrings(strings: context.sharedContext.currentPresentationData.with { $0 }.strings)

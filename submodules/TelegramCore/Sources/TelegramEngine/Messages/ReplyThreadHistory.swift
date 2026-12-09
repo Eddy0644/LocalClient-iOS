@@ -389,21 +389,21 @@ private class ReplyThreadHistoryContextImpl {
             }
 
             if let subPeerId {
-                let signal = strongSelf.account.network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeerId, maxId: messageIndex.id.id))
-                |> `catch` { _ -> Signal<Api.Bool, NoError> in
-                    return .single(.boolFalse)
+                let signal = localPrivacyReadRequest(accountPeerId: strongSelf.account.peerId, request: strongSelf.account.network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeerId, maxId: messageIndex.id.id)))
+                |> `catch` { _ -> Signal<Api.Bool?, NoError> in
+                    return .single(nil)
                 }
                 |> ignoreValues
                 if revalidate {
                 }
                 strongSelf.readDisposable.set(signal.start())
             } else {
-                var signal = strongSelf.account.network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id))
-                |> `catch` { _ -> Signal<Api.Bool, NoError> in
-                    return .single(.boolFalse)
+                var signal = localPrivacyReadRequest(accountPeerId: strongSelf.account.peerId, request: strongSelf.account.network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id)))
+                |> `catch` { _ -> Signal<Api.Bool?, NoError> in
+                    return .single(nil)
                 }
                 |> ignoreValues
-                if revalidate {
+                if revalidate && !LocalPrivacySettings.shared.current(accountPeerId: strongSelf.account.peerId).suppressReadReceipts {
                     let validateSignal = strongSelf.account.network.request(Api.functions.messages.getDiscussionMessage(peer: inputPeer, msgId: Int32(clamping: threadId)))
                     |> map { result -> (MessageId?, Int) in
                         switch result {

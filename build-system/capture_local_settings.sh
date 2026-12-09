@@ -90,7 +90,9 @@ cat > "$OUT/expected-visual-invariants.log" <<'EOF'
 Evidence scope: loginless fixture data rendered by the exact production Privacy & Security entries/item builders, then the production Local Privacy controller with production account-local storage in an isolated harness bundle. This is not an authenticated account test; native peer selection/account-backed destinations are not exercised. Local labels use built-in EN/ZH translations; upstream parent labels use the bundled English fallback.
 Before scrolling: Local Privacy is the first content row above Blocked Users, with and without optional passkeys/login-email/session rows; no duplicate old entry.
 Opening and closing: native horizontal push/pop moves the list and navigation coherently, with no clipped, duplicated, flashing, or detached rows at any frame; it should settle smoothly in the native transition duration (roughly 0.3–0.5 seconds).
-Child: Ghost Mode is the first visible switch. Its native trailing control changes immediately; the explanation fits and does not promise absolute invisibility. On and Off survive process relaunch, while a separate account stays Off. Light/dark and English/Chinese labels fit.
+Child: Six independent privacy switches are visible: suppress online, force offline, hide read receipts, hide typing, hide story views, and delay sends. Each native control changes immediately without changing its neighbours; explanations fit and do not promise absolute invisibility. On and Off survive process relaunch, while a separate account stays Off. Light/dark and English/Chinese labels fit.
+Member-presence target: production basic-group pane/search and profile-header item show recently -> online -> recently -> online together, without reopening, moving bounds, clipped text, duplicate rows or flashes. Both native and selected approximation, light/dark. Fixture data and real Postbox; not an authenticated supergroup or complete profile screen.
+Keyboard target: production legacy/native panel and editors show the real software keyboard while typing. After dismissal the keyboard stays absent beyond 300ms, composer returns within 2pt of resting Y, and the formerly covered Page action receives touches. Three cycles plus leave/return/refocus; keyboard and composer should move smoothly together without a persistent gap. Harness layout is not the full ChatControllerNode inset driver.
 Recording: simctl variable-rate real-time video, not resampled. Screenshot names and epoch timestamps are in runner.log for selecting navigation/toggle ranges with tools/animation_sheet.py.
 EOF
 cat "$OUT/expected-visual-invariants.log"
@@ -129,7 +131,7 @@ fi
 echo "Recording stopped; exporting native test evidence."
 
 # Bazel places the runner's xcresult in undeclared outputs, either loose or in outputs.zip.
-TEST_LOGS="bazel-testlogs/Tests/LocalSettingsHarness/LocalSettingsUITests"
+TEST_LOGS="${UI_TEST_LOGS:-bazel-testlogs/Tests/LocalSettingsHarness/LocalSettingsUITests}"
 if [ -f "$TEST_LOGS/test.log" ]; then
   # Make.py uses --test_output=errors; retain successful XCTest output without rerunning it.
   cp "$TEST_LOGS/test.log" "$OUT/runner.log"

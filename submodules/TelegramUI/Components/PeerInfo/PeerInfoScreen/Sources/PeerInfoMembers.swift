@@ -15,6 +15,29 @@ enum PeerInfoMember: Equatable {
     case legacyGroupMember(peer: EngineRenderedPeer, role: PeerInfoMemberRole, invitedBy: EnginePeer.Id?, presence: TelegramUserPresence?, storyStats: EnginePeerStoryStats?, rank: String?)
     case account(peer: EngineRenderedPeer)
 
+    static func ==(lhs: PeerInfoMember, rhs: PeerInfoMember) -> Bool {
+        switch (lhs, rhs) {
+        case let (.channelMember(lhsParticipant, lhsStories), .channelMember(rhsParticipant, rhsStories)):
+            return lhsParticipant == rhsParticipant && lhsStories == rhsStories
+        case let (.legacyGroupMember(lhsPeer, lhsRole, lhsInviter, lhsPresence, lhsStories, lhsRank), .legacyGroupMember(rhsPeer, rhsRole, rhsInviter, rhsPresence, rhsStories, rhsRank)):
+            guard lhsPeer == rhsPeer, lhsRole == rhsRole, lhsInviter == rhsInviter, lhsStories == rhsStories, lhsRank == rhsRank else {
+                return false
+            }
+            switch (lhsPresence, rhsPresence) {
+            case let (lhs?, rhs?):
+                return lhs.isEqual(to: rhs)
+            case (nil, nil):
+                return true
+            default:
+                return false
+            }
+        case let (.account(lhsPeer), .account(rhsPeer)):
+            return lhsPeer == rhsPeer
+        default:
+            return false
+        }
+    }
+
     var id: EnginePeer.Id {
         switch self {
         case let .channelMember(participant, _):

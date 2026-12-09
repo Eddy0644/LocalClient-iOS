@@ -6,15 +6,19 @@ public let scheduleWhenOnlineTimestamp: Int32 = 0x7ffffffe
 public class OutgoingScheduleInfoMessageAttribute: MessageAttribute {
     public let scheduleTime: Int32
     public let repeatPeriod: Int32?
+    /// Relative server-side delay, rebased after upload. Nil denotes a user-selected date.
+    public let automaticDelay: Int32?
     
-    public init(scheduleTime: Int32, repeatPeriod: Int32?) {
+    public init(scheduleTime: Int32, repeatPeriod: Int32?, automaticDelay: Int32? = nil) {
         self.scheduleTime = scheduleTime
         self.repeatPeriod = repeatPeriod
+        self.automaticDelay = automaticDelay
     }
     
     required public init(decoder: PostboxDecoder) {
         self.scheduleTime = decoder.decodeInt32ForKey("t", orElse: 0)
         self.repeatPeriod = decoder.decodeOptionalInt32ForKey("rp")
+        self.automaticDelay = decoder.decodeOptionalInt32ForKey("ad")
     }
     
     public func encode(_ encoder: PostboxEncoder) {
@@ -23,6 +27,11 @@ public class OutgoingScheduleInfoMessageAttribute: MessageAttribute {
             encoder.encodeInt32(repeatPeriod, forKey: "rp")
         } else {
             encoder.encodeNil(forKey: "rp")
+        }
+        if let automaticDelay = self.automaticDelay {
+            encoder.encodeInt32(automaticDelay, forKey: "ad")
+        } else {
+            encoder.encodeNil(forKey: "ad")
         }
     }
     

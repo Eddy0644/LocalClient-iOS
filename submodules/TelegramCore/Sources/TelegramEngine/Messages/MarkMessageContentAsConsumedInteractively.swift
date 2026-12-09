@@ -3,9 +3,15 @@ import Postbox
 internal import TelegramApi
 import SwiftSignalKit
 
-func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messageId: MessageId) -> Signal<Void, NoError> {
+func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, accountPeerId: PeerId, messageId: MessageId) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Void in
         if let message = transaction.getMessage(messageId), message.flags.contains(.Incoming) {
+            if LocalPrivacySettings.shared.current(accountPeerId: accountPeerId).suppressReadReceipts {
+                // The existing local reducer consumes voice/video/mentions and starts local
+                // view-once expiry without creating a cloud or encrypted read operation.
+                markMessageContentAsConsumedRemotely(transaction: transaction, messageId: messageId, consumeDate: nil)
+                return
+            }
             var updateMessage = false
             var updatedAttributes = message.attributes
             

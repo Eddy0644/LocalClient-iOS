@@ -92,6 +92,11 @@ final class LocalPrivacySettingsTests: XCTestCase {
         defer { first.dispose(); second.dispose() }
         settings.update(accountPeerId: self.accountId) {
             $0.hideOwnPremium = true
+            $0.forceOffline = true
+            $0.suppressReadReceipts = true
+            $0.suppressTyping = true
+            $0.suppressStoryReads = true
+            $0.scheduleMessages = true
             $0.approximatePeerIds = [self.peerId]
         }
         XCTAssertEqual(values.count, 3)
@@ -99,7 +104,7 @@ final class LocalPrivacySettingsTests: XCTestCase {
         XCTAssertTrue(values[2].hideWhen)
         XCTAssertFalse(values[1].ghostMode)
         XCTAssertTrue(values[2].ghostMode)
-        let expected = LocalPrivacyPreferences(hideOwnPremium: true, hideWhen: true, ghostMode: true, approximatePeerIds: [self.peerId])
+        let expected = LocalPrivacyPreferences(hideOwnPremium: true, hideWhen: true, ghostMode: true, forceOffline: true, suppressReadReceipts: true, suppressTyping: true, suppressStoryReads: true, scheduleMessages: true, approximatePeerIds: [self.peerId])
         XCTAssertEqual(settings.current(accountPeerId: self.accountId), expected)
         XCTAssertEqual(settings.current(accountPeerId: self.otherAccountId), LocalPrivacyPreferences())
         XCTAssertEqual(LocalPrivacySettings(defaults: defaults).current(accountPeerId: self.accountId), expected)
@@ -120,6 +125,59 @@ final class LocalPrivacySettingsTests: XCTestCase {
         XCTAssertEqual(LocalPrivacySettings(defaults: defaults).current(accountPeerId: self.accountId).approximatePeerIds.count, 16)
     }
 
+    func testSharedStoreMigratesWithoutOverwritingAndInvalidatesCachedPolicyThroughNativeNotifications() throws {
+        let suite = "LocalPrivacySharedTests.\(UUID().uuidString)"
+        let legacySuite = suite + ".legacy"
+        let sharedDefaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let legacy = try XCTUnwrap(UserDefaults(suiteName: legacySuite))
+        defer {
+            sharedDefaults.removePersistentDomain(forName: suite)
+            legacy.removePersistentDomain(forName: legacySuite)
+        }
+        let accountKey = "localPrivacy.v1.\(self.accountId.toInt64())"
+        legacy.set(["suppressProactiveOnlineStatus": true, "hideWhen": true], forKey: accountKey)
+        legacy.set(true, forKey: "ghostMode")
+        sharedDefaults.set(["forceOffline": true], forKey: "localPrivacy.v1.\(self.otherAccountId.toInt64())")
+        legacy.set(["forceOffline": false], forKey: "localPrivacy.v1.\(self.otherAccountId.toInt64())")
+        let writer = LocalPrivacySettings(defaults: legacy)
+        writer.configureSharedDefaults(appGroupIdentifier: suite, migrateFrom: legacy)
+        let reader = LocalPrivacySettings(defaults: legacy)
+        reader.configureSharedDefaults(appGroupIdentifier: suite)
+        XCTAssertEqual(reader.current(accountPeerId: self.accountId), LocalPrivacyPreferences(hideWhen: true, ghostMode: true))
+        XCTAssertTrue(reader.current(accountPeerId: self.otherAccountId).forceOffline)
+
+        let enabled = self.expectation(description: "native notification refreshes cached read protection")
+        let disabled = self.expectation(description: "native notification restores cached read behavior")
+        let sawEnabled = Atomic(value: false)
+        let disposable = reader.signal(accountPeerId: self.accountId).start(next: { value in
+            if value.suppressReadReceipts {
+                let _ = sawEnabled.swap(true)
+                enabled.fulfill()
+            } else if sawEnabled.with({ $0 }) {
+                disabled.fulfill()
+            }
+        })
+        defer { disposable.dispose() }
+        writer.update(accountPeerId: self.accountId) {
+            $0.forceOffline = true
+            $0.suppressReadReceipts = true
+            $0.suppressTyping = true
+            $0.suppressStoryReads = true
+            $0.scheduleMessages = true
+        }
+        self.wait(for: [enabled], timeout: 2)
+        XCTAssertEqual(reader.current(accountPeerId: self.accountId), writer.current(accountPeerId: self.accountId))
+        writer.update(accountPeerId: self.accountId) { $0.suppressReadReceipts = false }
+        self.wait(for: [disabled], timeout: 2)
+        XCTAssertFalse(reader.current(accountPeerId: self.accountId).suppressReadReceipts)
+        XCTAssertTrue(reader.current(accountPeerId: self.accountId).suppressTyping)
+        XCTAssertFalse(reader.current(accountPeerId: self.otherAccountId).suppressTyping)
+
+        let relaunched = LocalPrivacySettings(defaults: legacy)
+        relaunched.configureSharedDefaults(appGroupIdentifier: suite, migrateFrom: legacy)
+        XCTAssertEqual(relaunched.current(accountPeerId: self.accountId), writer.current(accountPeerId: self.accountId), "stale pre-migration values must not replace shared policy")
+    }
+
     func testDamagedDefaultsIgnoreInvalidIdentifiersAndKeepSafeDefaults() throws {
         let suite = "LocalPrivacySettingsTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -127,6 +185,11 @@ final class LocalPrivacySettingsTests: XCTestCase {
         defaults.set([
             "hideOwnPremium": "invalid",
             "suppressProactiveOnlineStatus": "invalid",
+            "forceOffline": "invalid",
+            "suppressReadReceipts": "invalid",
+            "suppressTyping": "invalid",
+            "suppressStoryReads": "invalid",
+            "scheduleMessages": "invalid",
             "approximatePeerIds": ["invalid", "-1", String(Int64.max), String(self.peerId.toInt64())]
         ] as [String: Any], forKey: "localPrivacy.v1.\(self.accountId.toInt64())")
         XCTAssertEqual(LocalPrivacySettings(defaults: defaults).current(accountPeerId: self.accountId), LocalPrivacyPreferences(approximatePeerIds: [self.peerId]))

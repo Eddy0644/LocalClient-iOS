@@ -4,32 +4,40 @@ final class LocalSettingsUITests: XCTestCase {
     func testProductionMenuAndLivePersistedGhostModeInBothLanguagesAndThemes() {
         self.continueAfterFailure = false
         let app = XCUIApplication()
-        print("VISUAL INVARIANT: fixture-rendered production parent has Local Privacy first, above Blocked Users without scrolling, with and without optional rows. Native push/pop must keep rows together without clipping or duplicates. Ghost Mode is the first visible switch, changes immediately, and persists independently per account. EN/ZH and light/dark labels fit. Account-backed destinations and peer selection are not claimed as tested.")
+        print("VISUAL INVARIANT: production parent has Local Privacy first, above Blocked Users without scrolling, with and without optional rows. Native push/pop keeps rows together without clipping or duplicates. All six privacy switches are visible, independent and persist per account. EN/ZH and light/dark labels fit; long footers scroll without clipping. Account-backed destinations and peer selection are not claimed as tested.")
         for (languageIndex, language) in ["en", "zh-Hans"].enumerated() {
             for (themeIndex, theme) in ["light", "dark"].enumerated() {
                 let optionalRows = themeIndex == 1
                 let prefix = "\(language)-\(theme)-optional-\(optionalRows)"
                 let account = 900000001 + languageIndex * 10 + themeIndex
                 let localTitle = language == "en" ? "Local Privacy" : "本机隐私"
-                let ghostTitle = language == "en" ? "Ghost Mode" : "隐身模式"
+                let protectionTitles = language == "en"
+                    ? ["Suppress Online", "Force Offline", "Hide Read Receipts", "Hide Typing Activity", "Hide Story Views", "Delay Sends 10–20 Seconds"]
+                    : ["不报告在线", "主动下线", "不标记消息已读", "不发送输入状态", "不标记动态已读", "延迟发送 10–20 秒"]
+                let ghostTitle = protectionTitles[0]
 
                 self.launch(app, language: language, theme: theme, account: account, optionalRows: optionalRows)
                 self.assertFirstParentRow(app, title: localTitle)
                 self.capture(app, name: "\(prefix)-parent-first-row")
                 self.openLocalPrivacy(app, title: localTitle, ghostTitle: ghostTitle)
-                let ghost = app.buttons[ghostTitle]
-                if ghost.value as? String == "On" {
-                    self.toggle(ghost, to: "Off")
+                for title in protectionTitles {
+                    let control = app.buttons[title]
+                    XCTAssertTrue(control.isHittable, "All six protections must fit before scrolling")
+                    XCTAssertEqual(control.value as? String, "Off")
                 }
-                XCTAssertEqual(ghost.value as? String, "Off")
                 self.capture(app, name: "\(prefix)-ghost-off")
-                self.toggle(ghost, to: "On")
+                for (index, title) in protectionTitles.enumerated() {
+                    self.toggle(app.buttons[title], to: "On")
+                    for untouchedTitle in protectionTitles.dropFirst(index + 1) {
+                        XCTAssertEqual(app.buttons[untouchedTitle].value as? String, "Off", "Controls must be independent")
+                    }
+                }
                 self.capture(app, name: "\(prefix)-ghost-on-live")
 
                 app.buttons["Back"].tap()
                 self.assertFirstParentRow(app, title: localTitle)
                 self.openLocalPrivacy(app, title: localTitle, ghostTitle: ghostTitle)
-                XCTAssertEqual(app.buttons[ghostTitle].value as? String, "On")
+                for title in protectionTitles { XCTAssertEqual(app.buttons[title].value as? String, "On") }
                 self.capture(app, name: "\(prefix)-reopened-on")
                 // Persistence is independent of presentation; exercise it once, then cover
                 // each remaining language/theme with live on/off and real push/pop only.
@@ -38,27 +46,27 @@ final class LocalSettingsUITests: XCTestCase {
                     app.terminate()
                     self.launch(app, language: language, theme: theme, account: account, optionalRows: optionalRows)
                     self.openLocalPrivacy(app, title: localTitle, ghostTitle: ghostTitle)
-                    XCTAssertEqual(app.buttons[ghostTitle].value as? String, "On", "On must survive process relaunch")
+                    for title in protectionTitles { XCTAssertEqual(app.buttons[title].value as? String, "On", "On must survive process relaunch") }
                     self.capture(app, name: "\(prefix)-relaunched-on")
                     app.terminate()
 
                     self.launch(app, language: language, theme: theme, account: account + 1000, optionalRows: optionalRows)
                     self.openLocalPrivacy(app, title: localTitle, ghostTitle: ghostTitle)
-                    XCTAssertEqual(app.buttons[ghostTitle].value as? String, "Off", "A different account must remain at the default")
+                    for title in protectionTitles { XCTAssertEqual(app.buttons[title].value as? String, "Off", "A different account must remain at the default") }
                     self.capture(app, name: "\(prefix)-other-account-off")
                     app.terminate()
 
                     self.launch(app, language: language, theme: theme, account: account, optionalRows: optionalRows)
                     self.openLocalPrivacy(app, title: localTitle, ghostTitle: ghostTitle)
-                    XCTAssertEqual(app.buttons[ghostTitle].value as? String, "On")
+                    for title in protectionTitles { XCTAssertEqual(app.buttons[title].value as? String, "On") }
                 }
-                self.toggle(app.buttons[ghostTitle], to: "Off")
+                for title in protectionTitles { self.toggle(app.buttons[title], to: "Off") }
                 self.capture(app, name: "\(prefix)-ghost-off-live")
                 if checkPersistence {
                     app.terminate()
                     self.launch(app, language: language, theme: theme, account: account, optionalRows: optionalRows)
                     self.openLocalPrivacy(app, title: localTitle, ghostTitle: ghostTitle)
-                    XCTAssertEqual(app.buttons[ghostTitle].value as? String, "Off", "Off must survive process relaunch")
+                    for title in protectionTitles { XCTAssertEqual(app.buttons[title].value as? String, "Off", "Off must survive process relaunch") }
                     self.capture(app, name: "\(prefix)-relaunched-off")
                 }
                 app.swipeUp()
@@ -108,7 +116,7 @@ final class LocalSettingsUITests: XCTestCase {
         // Use one stationary 200ms press; failed inputs must not be retried.
         coordinate.press(forDuration: 0.2)
         print("LOCAL_SETTINGS_AFTER_TAP \(control.debugDescription)")
-        self.capture(XCUIApplication(), name: "ghost-tap-to-\(value)")
+        self.capture(XCUIApplication(), name: "\(control.label)-to-\(value)")
         let changed = NSPredicate(format: "value == %@", value)
         expectation(for: changed, evaluatedWith: control)
         waitForExpectations(timeout: 3)

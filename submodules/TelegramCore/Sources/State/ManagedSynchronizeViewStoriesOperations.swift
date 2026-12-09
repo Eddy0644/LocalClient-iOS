@@ -122,9 +122,9 @@ private func pushStoriesAreSeen(postbox: Postbox, network: Network, stateManager
     guard let inputPeer = apiInputPeer(peer) else {
         return .complete()
     }
-    return network.request(Api.functions.stories.readStories(peer: inputPeer, maxId: operation.storyId))
-    |> `catch` { _ -> Signal<[Int32], NoError> in
-        return .single([])
+    return localPrivacyReadRequest(accountPeerId: stateManager.accountPeerId, kind: .stories, request: network.request(Api.functions.stories.readStories(peer: inputPeer, maxId: operation.storyId)))
+    |> `catch` { _ -> Signal<[Int32]?, NoError> in
+        return .single(nil)
     }
     |> map { _ -> Void in
         return Void()

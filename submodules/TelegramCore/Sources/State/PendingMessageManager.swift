@@ -1190,15 +1190,19 @@ public final class PendingMessageManager {
             let peerId = group[0].messageId.peerId
             
             var messages: [(Message, PendingMessageUploadedContentAndReuploadInfo)] = []
+            let scheduleTimestamp = network.getApproximateRemoteTimestamp()
             for (id, content) in group {
                 if let message = transaction.getMessage(id) {
-                    messages.append((message, content))
+                    messages.append((rebaseLocalPrivacySchedule(transaction: transaction, message: message, timestamp: scheduleTimestamp), content))
                 } else {
                     return failMessages(postbox: postbox, ids: group.map { $0.0 })
                 }
             }
             
             messages.sort { $0.0.index < $1.0.index }
+            if let peer = transaction.getPeer(peerId), messages.contains(where: { localPrivacyAutomaticSchedule($0.0.attributes) != nil && localPrivacySchedulingUnsupported(peer: peer, media: $0.0.media) }) {
+                return failMessages(postbox: postbox, ids: group.map { $0.0 })
+            }
             
             if peerId.namespace == Namespaces.Peer.SecretChat {
                 for (message, content) in messages {
@@ -1699,8 +1703,12 @@ public final class PendingMessageManager {
     private func sendMessageContent(network: Network, postbox: Postbox, stateManager: AccountStateManager, accountPeerId: PeerId, messageId: MessageId, content: PendingMessageUploadedContentAndReuploadInfo) -> Signal<Void, NoError> {
         let queue = self.queue
         return postbox.transaction { [weak self] transaction -> Signal<Void, NoError> in
-            guard let message = transaction.getMessage(messageId) else {
+            guard let storedMessage = transaction.getMessage(messageId) else {
                 return .complete()
+            }
+            let message = rebaseLocalPrivacySchedule(transaction: transaction, message: storedMessage, timestamp: network.getApproximateRemoteTimestamp())
+            if localPrivacyAutomaticSchedule(message.attributes) != nil, let peer = transaction.getPeer(messageId.peerId), localPrivacySchedulingUnsupported(peer: peer, media: message.media) {
+                return failMessages(postbox: postbox, ids: [messageId])
             }
             
             if messageId.peerId.namespace == Namespaces.Peer.SecretChat {

@@ -25,11 +25,14 @@ plist_fragment(
 swift_library(
     name = "LocalSettingsHarnessLib",
     testonly = True,
-    srcs = ["Sources/AppDelegate.swift"],
+    srcs = ["Sources/AppDelegate.swift", "Sources/MemberPresenceProof.swift"],
     deps = [
         "//submodules/Display", "//submodules/ItemListUI", "//submodules/SettingsUI",
         "//submodules/TelegramCore", "//submodules/TelegramPresentationData", "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/TelegramUI/Components/NavigationBarNode",
+        "//Tests/ComposerHarness:HarnessAppContext",
+        "//submodules/Postbox", "//submodules/ItemListAvatarAndNameInfoItem", "//submodules/PeerInfoUI",
+        "//submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen",
     ],
 )
 
@@ -48,6 +51,7 @@ ios_application(
         "//submodules/LegacyComponents:LegacyComponentsResources", "//submodules/LegacyComponents:LegacyComponentsAssets",
     ],
     deps = ["//Tests/Common:Main", ":LocalSettingsHarnessLib"],
+    visibility = ["//submodules/TelegramCore:__pkg__"],
 )
 
 ios_test_runner(
@@ -59,7 +63,7 @@ ios_test_runner(
 swift_library(
     name = "LocalSettingsUITestsLib",
     testonly = True,
-    srcs = ["UITests/LocalSettingsUITests.swift"],
+    srcs = ["UITests/LocalSettingsUITests.swift", "UITests/MemberPresenceUITests.swift"],
 )
 
 ios_ui_test(

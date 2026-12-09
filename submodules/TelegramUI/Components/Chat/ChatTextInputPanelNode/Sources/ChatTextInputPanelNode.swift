@@ -692,6 +692,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     private var isMorphingStartIntoMenu = false
     
     private var touchDownGestureRecognizer: TouchDownGestureRecognizer?
+    private var inputFocusRequestId: UInt = 0
     
     public var emojiViewProvider: ((ChatTextInputTextCustomEmojiAttribute) -> UIView)?
 
@@ -1224,6 +1225,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     }
 
     private func loadTextInputNode(useNative: Bool = false) {
+        self.cancelPendingFocus()
         let richTextInputNode: ChatRichTextInputNode
         if useNative {
             richTextInputNode = RichTextEditorChatInputNode(strings: self.presentationInterfaceState?.strings ?? defaultPresentationStrings, inputBackend: self.richTextInputBackendPreference, useInputDecEngine: self.useInputDecEngineEditor)
@@ -1424,13 +1426,22 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
         
         let recognizer = TouchDownGestureRecognizer(target: self, action: #selector(self.textInputBackgroundViewTap(_:)))
-        recognizer.touchDown = { [weak self] in
-            if let strongSelf = self {
-                if strongSelf.richTextInputNode?.isInputFirstResponder == true {
-                    Queue.mainQueue().after(0.05) {
-                        strongSelf.ensureFocusedOnTap()
+        recognizer.touchDown = { [weak self, weak richTextInputNode] in
+            if let self, let richTextInputNode, self.richTextInputNode === richTextInputNode, let window = richTextInputNode.inputView.window {
+                self.cancelPendingFocus()
+                let requestId = self.inputFocusRequestId
+                if richTextInputNode.isInputFirstResponder {
+                    Queue.mainQueue().after(0.05) { [weak self, weak richTextInputNode, weak window] in
+                        guard let self, let richTextInputNode, let window,
+                            self.inputFocusRequestId == requestId,
+                            self.richTextInputNode === richTextInputNode,
+                            richTextInputNode.inputView.window === window,
+                            richTextInputNode.isInputFirstResponder else {
+                            return
+                        }
+                        self.ensureFocusedOnTap()
                     }
-                } else if strongSelf.richTextInputNode?.usesNativeRichTextEngine == true {
+                } else if richTextInputNode.usesNativeRichTextEngine {
                     // The engine editor focuses ITSELF from its own text tap, and that tap must find
                     // the field unfocused. Focusing here first (this fires from `touchesEnded`, before
                     // UIKit's text multi-tap action) made that action see a first responder whose
@@ -1439,13 +1450,20 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                     // caret and raise Paste / Select / Select All. Deferring one turn was not enough:
                     // the multi-tap action arrives in a later event. So this only catches a tap the
                     // editor did not take.
-                    Queue.mainQueue().after(0.3) {
-                        if strongSelf.richTextInputNode?.isInputFirstResponder != true {
-                            strongSelf.ensureFocusedOnTap()
+                    let previousFirstResponder = window.findFirstResponder()
+                    Queue.mainQueue().after(0.3) { [weak self, weak richTextInputNode, weak window, weak previousFirstResponder] in
+                        guard let self, let richTextInputNode, let window,
+                            self.inputFocusRequestId == requestId,
+                            self.richTextInputNode === richTextInputNode,
+                            richTextInputNode.inputView.window === window,
+                            !richTextInputNode.isInputFirstResponder,
+                            window.findFirstResponder() === previousFirstResponder else {
+                            return
                         }
+                        self.ensureFocusedOnTap()
                     }
                 } else {
-                    strongSelf.ensureFocusedOnTap()
+                    self.ensureFocusedOnTap()
                 }
             }
         }
@@ -1789,6 +1807,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         self.isUpdating = true
         defer {
             self.isUpdating = false
+        }
+
+        if self.presentationInterfaceState?.inputMode != interfaceState.inputMode {
+            self.cancelPendingFocus()
         }
         
         let isFirstTime = self.validLayout == nil
@@ -5243,6 +5265,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     
     public var skipPresentationInterfaceStateUpdate = false
     public func chatInputTextNodeDidFinishEditing() {
+        self.cancelPendingFocus()
         guard let richTextInputNode = self.richTextInputNode else {
             return
         }
@@ -6375,12 +6398,21 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     public var isFocused: Bool {
         return self.richTextInputNode?.isInputFirstResponder ?? false
     }
+
+    /// A delayed focusing-tap fallback belongs to that tap, not to the next editing session.
+    /// Invalidate it before dismissing, even if the editor has not become first responder yet.
+    /// This deliberately leaves a live responder alone (e.g. while switching to an emoji panel).
+    public func cancelPendingFocus() {
+        self.inputFocusRequestId &+= 1
+    }
     
     public func ensureUnfocused() {
+        self.cancelPendingFocus()
         self.richTextInputNode?.resignInputFirstResponder()
     }
     
     public func ensureFocused() {
+        self.cancelPendingFocus()
         if self.sendingTextDisabled {
             return
         }
@@ -6396,6 +6428,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     
     private var switching = false
     public func ensureFocusedOnTap() {
+        self.cancelPendingFocus()
         if self.richTextInputNode == nil {
             self.loadTextInputNode(useNative: self.alwaysUseNativeInput)
         }

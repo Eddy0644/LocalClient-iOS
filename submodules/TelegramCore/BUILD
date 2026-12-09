@@ -50,6 +50,7 @@ swift_library(
         "//submodules/MtProtoKit:MtProtoKit",
         "//submodules/Postbox:Postbox",
         "//submodules/WebProxyTransport:WebProxyTransport",
+        "//submodules/TemporaryCachedPeerDataManager:TemporaryCachedPeerDataManager",
         # InstantPageButtonLinkStyleTests round-trips through the flatc-generated TelegramCore_* types.
         "//submodules/TelegramCore/FlatBuffers",
         "//submodules/TelegramCore/FlatSerialization",
@@ -80,6 +81,7 @@ swift_library(
     srcs = [
         "Tests/AccountPresenceManagerTests.swift",
         "Tests/LocalPrivacySettingsTests.swift",
+        "Tests/LocalPrivacyTrafficTests.swift",
         "Tests/LocalPresenceReplayTests.swift",
         "Tests/StateSync/StateSyncFixture.swift",
         "Tests/StateSync/ScriptedServer.swift",
@@ -92,6 +94,7 @@ swift_library(
         "//submodules/TelegramApi:TelegramApi",
         "//submodules/MtProtoKit:MtProtoKit",
         "//submodules/EncryptionProvider:EncryptionProvider",
+        "//submodules/TemporaryCachedPeerDataManager:TemporaryCachedPeerDataManager",
     ],
 )
 
@@ -105,6 +108,7 @@ ios_unit_test(
     name = "LocalPrivacySettingsTests",
     minimum_os_version = "15.0",
     runner = ":LocalPrivacySettingsTestRunner",
+    test_host = "//Tests/LocalSettingsHarness:LocalSettingsHarness",
     deps = [":LocalPrivacySettingsTestsLib"],
     visibility = ["//visibility:public"],
 )

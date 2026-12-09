@@ -4,6 +4,7 @@ import Postbox
 import SwiftSignalKit
 import TelegramApi
 @testable import TelegramCore
+@testable import TemporaryCachedPeerDataManager
 
 /// The production interpreter/replayer, a real on-disk Postbox and the existing scripted
 /// Network fixture. These tests do not substitute a presence store or a privacy RPC.
@@ -152,6 +153,135 @@ final class LocalPresenceReplayTests: XCTestCase {
         self.replay(updates: [typing], date: nil, serverTime: self.date + 100)
         self.replay(updates: [typing], date: Int32.max, serverTime: self.date + 100)
         XCTAssertEqual(self.presence()?.lastActivity, self.date)
+    }
+
+    func testOpenMemberListReceivesDatedActivityExpiryAndNextActivityWithoutReloadingMembership() throws {
+        for selected in [false, true] {
+            LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0.approximatePeerIds = selected ? [self.peerId] : [] }
+            self.seedPresence(selected ? .present(until: Int32.max) : .recently(isHidden: false))
+            let cached = RenderedChannelParticipant(
+                participant: .member(id: self.peerId, invitedAt: 0, adminInfo: nil, banInfo: nil, rank: nil, subscriptionUntilDate: nil),
+                peer: EnginePeer(StateSyncFixture.makeUser(id: self.peerId, accessHash: 1, firstName: "Peer")),
+                presences: [self.peerId: try XCTUnwrap(self.presence())]
+            )
+            let recorder = SignalRecorder<ChannelMemberListState>()
+            let disposable = channelMemberListStateWithPeerUpdates(postbox: self.fixture.postbox, state: ChannelMemberListState(list: [cached], peerStoryStats: [:], loadingState: .ready(hasMore: false))).start(next: recorder.record)
+            defer { disposable.dispose() }
+            recorder.wait(timeout: 2.0) { !$0.isEmpty }
+            let initial = try XCTUnwrap(recorder.values.last?.list.first)
+            let initialPresence = try XCTUnwrap(initial.presences[self.peerId] as? TelegramUserPresence)
+            XCTAssertNil(userPresenceActivityUntil(lastActivity: initialPresence.localPrivacyPresentation(relativeTo: self.date).lastActivity, relativeTo: self.date), "a cached server expiry must not open an activity window")
+
+            let typing = Api.Update.updateUserTyping(.init(flags: 0, userId: self.peerId.id._internalGetInt64Value(), topMsgId: nil, action: .sendMessageTypingAction))
+            self.replay(updates: [typing], date: self.date, serverTime: self.date)
+            recorder.wait(timeout: 2.0) { ($0.last?.list.first?.presences[self.peerId] as? TelegramUserPresence)?.lastActivity == self.date }
+            let active = try XCTUnwrap(recorder.values.last?.list.first)
+            let activePresence = try XCTUnwrap(active.presences[self.peerId] as? TelegramUserPresence)
+            XCTAssertNotEqual(initial, active, "the real member-list diff must not discard activity-only updates")
+            XCTAssertEqual(activePresence.localPrivacyPresentation(relativeTo: self.date).status, .recently(isHidden: false))
+            XCTAssertEqual(userPresenceActivityUntil(lastActivity: activePresence.lastActivity, relativeTo: self.date + 30), self.date + 30)
+            XCTAssertNil(userPresenceActivityUntil(lastActivity: activePresence.lastActivity, relativeTo: self.date + 31))
+            XCTAssertEqual(activePresence.localPrivacyPresentation(relativeTo: self.date + 31).status, .recently(isHidden: false))
+
+            self.replay(updates: [typing], date: self.date + 40, serverTime: self.date + 40)
+            recorder.wait(timeout: 2.0) { ($0.last?.list.first?.presences[self.peerId] as? TelegramUserPresence)?.lastActivity == self.date + 40 }
+            let renewed = try XCTUnwrap(recorder.values.last?.list.first)
+            let renewedPresence = try XCTUnwrap(renewed.presences[self.peerId] as? TelegramUserPresence)
+            XCTAssertNotEqual(active, renewed)
+            XCTAssertEqual(userPresenceActivityUntil(lastActivity: renewedPresence.lastActivity, relativeTo: self.date + 40), self.date + 70)
+            XCTAssertEqual(renewed.participant, cached.participant)
+            XCTAssertEqual(renewedPresence.status, selected ? .present(until: Int32.max) : .recently(isHidden: false))
+        }
+    }
+
+    func testMemberListDoesNotReviveActivityFromACachedSnapshotMissingFromItsAccount() throws {
+        let cached = RenderedChannelParticipant(
+            participant: .member(id: self.peerId, invitedAt: 0, adminInfo: nil, banInfo: nil, rank: nil, subscriptionUntilDate: nil),
+            peer: EnginePeer(StateSyncFixture.makeUser(id: self.peerId, accessHash: 1, firstName: "Peer")),
+            presences: [self.peerId: TelegramUserPresence(status: .recently(isHidden: false), lastActivity: self.date)]
+        )
+        let recorder = SignalRecorder<ChannelMemberListState>()
+        let disposable = channelMemberListStateWithPeerUpdates(postbox: self.fixture.postbox, state: ChannelMemberListState(list: [cached], peerStoryStats: [:], loadingState: .ready(hasMore: false))).start(next: recorder.record)
+        defer { disposable.dispose() }
+        recorder.wait(timeout: 2.0) { !$0.isEmpty }
+        let current = try XCTUnwrap(recorder.values.last?.list.first)
+        XCTAssertNil(current.presences[self.peerId])
+        XCTAssertNotEqual(cached, current)
+        XCTAssertNil(self.presence(), "presentation must not write the cached snapshot into Postbox")
+    }
+
+    func testMemberRowDiffIncludesOwnActivityButNotAnAssociatedUsersActivity() {
+        let associatedId = StateSyncFixture.userPeerId(2001)
+        let member = ChannelParticipant.member(id: self.peerId, invitedAt: 0, adminInfo: nil, banInfo: nil, rank: nil, subscriptionUntilDate: nil)
+        let peer = EnginePeer(StateSyncFixture.makeUser(id: self.peerId, accessHash: 1, firstName: "Peer"))
+        let own = TelegramUserPresence(status: .recently(isHidden: false), lastActivity: 0)
+        let initial = RenderedChannelParticipant(participant: member, peer: peer, presences: [self.peerId: own, associatedId: TelegramUserPresence(status: .recently(isHidden: false), lastActivity: 0)])
+        let associatedUpdate = RenderedChannelParticipant(participant: member, peer: peer, presences: [self.peerId: own, associatedId: TelegramUserPresence(status: .recently(isHidden: false), lastActivity: self.date)])
+        XCTAssertEqual(initial, associatedUpdate)
+        let ownUpdate = RenderedChannelParticipant(participant: member, peer: peer, presences: [self.peerId: TelegramUserPresence(status: own.status, lastActivity: self.date)])
+        XCTAssertNotEqual(initial, ownUpdate)
+        XCTAssertNotEqual(initial, RenderedChannelParticipant(participant: member, peer: peer))
+    }
+
+    func testMemberListUsesItsAccountPostboxAndKeepsLocalPolicyRevisionsInDiffs() throws {
+        let settings = LocalPrivacySettings.shared
+        let otherAccount = StateSyncFixture.userPeerId(991000301)
+        let previousOther = settings.current(accountPeerId: otherAccount)
+        let otherFixture = try StateSyncFixture(name: "member-presence-other-account")
+        defer {
+            XCTAssertTrue(otherFixture.close())
+            settings.update(accountPeerId: otherAccount) { $0 = previousOther }
+        }
+        settings.update(accountPeerId: self.accountId) { $0.approximatePeerIds = [self.peerId] }
+        settings.update(accountPeerId: otherAccount) { $0 = LocalPrivacyPreferences() }
+        self.seedPresence(.present(until: Int32.max))
+        otherFixture.seedPeers([StateSyncFixture.makeUser(id: self.peerId, accessHash: 1, firstName: "Peer")])
+        otherFixture.transaction { transaction in
+            transaction.setLocalPresentationAccountPeerId(otherAccount)
+            transaction.updatePeerPresencesInternal(presences: [self.peerId: TelegramUserPresence(status: .present(until: Int32.max), lastActivity: 0)], merge: { _, updated in updated })
+        }
+        let cached = RenderedChannelParticipant(
+            participant: .member(id: self.peerId, invitedAt: 0, adminInfo: nil, banInfo: nil, rank: nil, subscriptionUntilDate: nil),
+            peer: EnginePeer(StateSyncFixture.makeUser(id: self.peerId, accessHash: 1, firstName: "Peer")),
+            presences: [self.peerId: try XCTUnwrap(self.presence())]
+        )
+        let state = ChannelMemberListState(list: [cached], peerStoryStats: [:], loadingState: .ready(hasMore: false))
+        let ownRecorder = SignalRecorder<ChannelMemberListState>()
+        let otherRecorder = SignalRecorder<ChannelMemberListState>()
+        let ownDisposable = channelMemberListStateWithPeerUpdates(postbox: self.fixture.postbox, state: state).start(next: ownRecorder.record)
+        let otherDisposable = channelMemberListStateWithPeerUpdates(postbox: otherFixture.postbox, state: state).start(next: otherRecorder.record)
+        defer {
+            ownDisposable.dispose()
+            otherDisposable.dispose()
+        }
+        ownRecorder.wait(timeout: 2.0) { !$0.isEmpty }
+        otherRecorder.wait(timeout: 2.0) { !$0.isEmpty }
+        let ownInitial = try XCTUnwrap(ownRecorder.values.last?.list.first)
+        let otherInitial = try XCTUnwrap(otherRecorder.values.last?.list.first)
+        let ownPresence = try XCTUnwrap(ownInitial.presences[self.peerId] as? TelegramUserPresence)
+        let otherPresence = try XCTUnwrap(otherInitial.presences[self.peerId] as? TelegramUserPresence)
+        XCTAssertEqual(ownPresence.localPrivacyPresentation(relativeTo: self.date).status, .recently(isHidden: false))
+        XCTAssertEqual(otherPresence.localPrivacyPresentation(relativeTo: self.date).status, .present(until: Int32.max))
+        XCTAssertNotEqual(ownInitial, otherInitial)
+
+        self.replay([.UpdatePeerActivity(self.peerId, self.date)])
+        ownRecorder.wait(timeout: 2.0) { ($0.last?.list.first?.presences[self.peerId] as? TelegramUserPresence)?.lastActivity == self.date }
+        XCTAssertEqual((otherRecorder.values.last?.list.first?.presences[self.peerId] as? TelegramUserPresence)?.lastActivity, 0)
+        let beforePolicyChange = try XCTUnwrap(ownRecorder.values.last?.list.first)
+        let beforePresence = try XCTUnwrap(beforePolicyChange.presences[self.peerId] as? TelegramUserPresence)
+        settings.update(accountPeerId: self.accountId) { $0.approximatePeerIds = [] }
+        self.fixture.transaction { $0.invalidateLocalPeerPresentation(peerIds: [self.peerId]) }
+        ownRecorder.wait(timeout: 2.0) { states in
+            guard let latest = states.last?.list.first else { return false }
+            return latest != beforePolicyChange
+        }
+        let afterPolicyChange = try XCTUnwrap(ownRecorder.values.last?.list.first)
+        let afterPresence = try XCTUnwrap(afterPolicyChange.presences[self.peerId] as? TelegramUserPresence)
+        XCTAssertEqual(beforePresence.status, afterPresence.status)
+        XCTAssertEqual(beforePresence.lastActivity, afterPresence.lastActivity)
+        XCTAssertFalse(beforePresence.isEqual(to: afterPresence), "raw-equal presences with a new local policy must reach the member-list diff")
+        XCTAssertEqual(afterPresence.localPrivacyPresentation(relativeTo: self.date).status, .present(until: Int32.max))
+        XCTAssertEqual(otherPresence.localPrivacyPresentation(relativeTo: self.date).status, .present(until: Int32.max))
     }
 
     private func startService(rules: [Api.PrivacyRule], configure: ((ScriptedServer) -> Void)? = nil) {

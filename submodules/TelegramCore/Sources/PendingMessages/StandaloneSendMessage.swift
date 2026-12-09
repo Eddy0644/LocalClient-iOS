@@ -131,6 +131,12 @@ public func standaloneSendEnqueueMessages(
         var media: [Media]
         var attributes: [MessageAttribute]
     }
+    let schedulingEnabled = LocalPrivacySettings.shared.current(accountPeerId: accountPeerId).scheduleMessages
+    if schedulingEnabled && peerId.namespace == Namespaces.Peer.SecretChat {
+        return .fail(StandaloneSendMessagesError(peerId: peerId, reason: nil))
+    }
+    let scheduleTimestamp = schedulingEnabled ? network.getApproximateRemoteTimestamp() : 0
+    let scheduleDelay = schedulingEnabled ? Int32.random(in: 10 ... 20) : 0
     
     let signals: [Signal<MessageResult, PendingMessageUploadError>] = messages.map { message in
         var attributes: [MessageAttribute] = []
@@ -182,6 +188,7 @@ public func standaloneSendEnqueueMessages(
         if let sendPaidMessageStars = message.sendPaidMessageStars {
             attributes.append(PaidStarsMessageAttribute(stars: sendPaidMessageStars, postponeSending: false))
         }
+        attributes = localPrivacyScheduledAttributes(attributes, enabled: schedulingEnabled, timestamp: scheduleTimestamp, delay: scheduleDelay)
                 
         let content = messageContentToUpload(accountPeerId: accountPeerId, network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, transformOutgoingMessageMedia: { _, _, _, _ in
             return .single(nil)
@@ -218,6 +225,9 @@ public func standaloneSendEnqueueMessages(
         }
         if allDone {
             if peerId.namespace == Namespaces.Peer.SecretChat {
+                if LocalPrivacySettings.shared.current(accountPeerId: accountPeerId).scheduleMessages {
+                    return .fail(StandaloneSendMessagesError(peerId: peerId, reason: nil))
+                }
                 return postbox.transaction { transaction -> Signal<Never, StandaloneSendMessagesError> in
                     var state = transaction.getPeerChatState(peerId) as? SecretChatState
 
@@ -363,6 +373,9 @@ private func sendUploadedMessageContent(
         if peerId.namespace == Namespaces.Peer.SecretChat {
             return .fail(StandaloneSendMessagesError(peerId: peerId, reason: .none))
         } else if let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) {
+            if localPrivacyAutomaticSchedule(attributes) != nil && localPrivacySchedulingUnsupported(peer: peer, media: media) {
+                return .fail(StandaloneSendMessagesError(peerId: peerId, reason: nil))
+            }
             var uniqueId: Int64 = 0
             var forwardSourceInfoAttribute: ForwardSourceInfoAttribute?
             var messageEntities: [Api.MessageEntity]?
@@ -429,7 +442,7 @@ private func sendUploadedMessageContent(
                     }
                 } else if let attribute = attribute as? OutgoingScheduleInfoMessageAttribute {
                     flags |= Int32(1 << 10)
-                    scheduleTime = attribute.scheduleTime
+                    scheduleTime = localPrivacyRequestScheduleTime(attribute, timestamp: network.getApproximateRemoteTimestamp())
                     if let repeatPeriod = attribute.repeatPeriod {
                         flags |= Int32(1 << 24)
                         scheduleRepeatPeriod = repeatPeriod
@@ -698,10 +711,15 @@ public func standaloneSendMessage(account: Account, peerId: PeerId, text: String
 
 private func sendMessageContent(account: Account, peerId: PeerId, attributes: [MessageAttribute], content: StandaloneMessageContent, threadId: Int32?) -> Signal<Void, StandaloneSendMessageError> {
     return account.postbox.transaction { transaction -> Signal<Void, StandaloneSendMessageError> in
+        let schedulingEnabled = LocalPrivacySettings.shared.current(accountPeerId: account.peerId).scheduleMessages
+        let attributes = localPrivacyScheduledAttributes(attributes, enabled: schedulingEnabled, timestamp: account.network.getApproximateRemoteTimestamp(), delay: schedulingEnabled ? Int32.random(in: 10 ... 20) : 0)
         if peerId.namespace == Namespaces.Peer.SecretChat {
             // Secret chats cannot be written to from here.
             return .fail(.generic)
         } else if let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) {
+            if localPrivacyAutomaticSchedule(attributes) != nil && localPrivacySchedulingUnsupported(peer: peer, media: []) {
+                return .fail(.generic)
+            }
             var uniqueId: Int64 = Int64.random(in: Int64.min ... Int64.max)
             //var forwardSourceInfoAttribute: ForwardSourceInfoAttribute?
             var messageEntities: [Api.MessageEntity]?
@@ -734,7 +752,7 @@ private func sendMessageContent(account: Account, peerId: PeerId, attributes: [M
                     }
                 } else if let attribute = attribute as? OutgoingScheduleInfoMessageAttribute {
                     flags |= Int32(1 << 10)
-                    scheduleTime = attribute.scheduleTime
+                    scheduleTime = localPrivacyRequestScheduleTime(attribute, timestamp: account.network.getApproximateRemoteTimestamp())
                     if let repeatPeriod = attribute.repeatPeriod {
                         flags |= Int32(1 << 24)
                         scheduleRepeatPeriod = repeatPeriod

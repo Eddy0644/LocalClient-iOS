@@ -18,6 +18,9 @@ final class LocalPrivacyTrafficTests: XCTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         self.fixture = try StateSyncFixture(name: "local-privacy-traffic")
+        // AccountManager initializes on its own queue. Even tests without an Account must
+        // finish that initialization before teardown can remove the temporary directory.
+        let _ = self.fixture.accountManager._internalAccountRecordsSync()
         self.originalPreferences = LocalPrivacySettings.shared.current(accountPeerId: self.accountId)
         LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0 = LocalPrivacyPreferences() }
         self.fixture.seedAccount(state: nil)
@@ -28,12 +31,20 @@ final class LocalPrivacyTrafficTests: XCTestCase {
     }
 
     override func tearDown() {
+        // Also cancel an intentionally held send when an earlier assertion throws. Dropping
+        // ScriptedServer's held array alone does not dispose the sender's subscriber chain.
+        self.account?.pendingMessageManager.updatePendingMessageIds([])
         self.account = nil
+        Account.sharedQueue.sync {}
         self.server?.flush()
+        let held = self.server?.heldNames ?? []
         self.server?.dropHeld()
         self.network = nil
         self.server = nil
-        if let fixture = self.fixture { XCTAssertTrue(fixture.close()) }
+        if let fixture = self.fixture {
+            let _ = fixture.wait(fixture.accountManager.transaction { _ in true }, timeout: 1)
+            XCTAssertTrue(fixture.close(), "Postbox retained after Account disposal; held requests: \(held)")
+        }
         self.fixture = nil
         if let original = self.originalPreferences {
             LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0 = original }
@@ -210,6 +221,7 @@ final class LocalPrivacyTrafficTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(schedule.scheduleTime, before + 10)
         XCTAssertLessThanOrEqual(schedule.scheduleTime, self.network.getApproximateRemoteTimestamp() + 20)
         try self.assertTextRequest(message, scheduleTime: schedule.scheduleTime)
+        try self.acknowledgeScheduledMessage(message, scheduleTime: schedule.scheduleTime)
     }
 
     func testManualSendDateIsNotReplacedByTheAutomaticDelay() throws {
@@ -223,6 +235,7 @@ final class LocalPrivacyTrafficTests: XCTestCase {
         XCTAssertNil(localPrivacyAutomaticSchedule(message.attributes))
         XCTAssertEqual(message.scheduleTime, date)
         try self.assertTextRequest(message, scheduleTime: date)
+        try self.acknowledgeScheduledMessage(message, scheduleTime: date)
     }
 
     func testUnsupportedBotSendFailsLocallyInsteadOfSendingImmediately() throws {
@@ -256,6 +269,24 @@ final class LocalPrivacyTrafficTests: XCTestCase {
         let uniqueId = try XCTUnwrap(message.attributes.compactMap { $0 as? OutgoingMessageInfoAttribute }.first?.uniqueId)
         let request = Api.functions.messages.sendMessage(flags: (1 << 7) | (1 << 10), peer: .inputPeerUser(.init(userId: self.peerId.id._internalGetInt64Value(), accessHash: 42)), replyTo: nil, message: message.text, randomId: uniqueId, replyMarkup: nil, entities: nil, scheduleDate: scheduleTime, scheduleRepeatPeriod: nil, sendAs: nil, quickReplyShortcut: nil, effect: nil, allowPaidStars: nil, suggestedPost: nil, richMessage: nil)
         XCTAssertEqual(self.server.requests.filter { $0.name == "messages.sendMessage" }.map(\.payload), [request.1.makeData()])
+    }
+
+    private func acknowledgeScheduledMessage(_ message: Message, scheduleTime: Int32) throws {
+        let uniqueId = try XCTUnwrap(message.attributes.compactMap { $0 as? OutgoingMessageInfoAttribute }.first?.uniqueId)
+        let serverId = MessageId(peerId: self.peerId, namespace: Namespaces.Message.ScheduledCloud, id: 501)
+        let serverMessage = StateSyncApi.privateMessage(id: serverId.id, peerUserId: self.peerId.id._internalGetInt64Value(), fromUserId: self.accountId.id._internalGetInt64Value(), date: scheduleTime, text: message.text, outgoing: true)
+        let updates = StateSyncApi.updates([
+            .updateMessageID(.init(id: serverId.id, randomId: uniqueId)),
+            .updateNewScheduledMessage(.init(message: serverMessage))
+        ], date: self.network.getApproximateRemoteTimestamp(), seq: 0)
+        XCTAssertTrue(self.server.release("messages.sendMessage", with: .result(updates)))
+        self.fixture.eventually(timeout: 2) { self.fixture.message(serverId) != nil }
+        let accepted = try XCTUnwrap(self.fixture.message(serverId))
+        XCTAssertEqual(accepted.timestamp, scheduleTime)
+        XCTAssertEqual(accepted.text, message.text)
+        XCTAssertFalse(accepted.flags.contains(.Unsent))
+        XCTAssertFalse(accepted.flags.contains(.Failed))
+        XCTAssertNil(self.fixture.message(message.id))
     }
 
     private func store(id: MessageId, attributes: [MessageAttribute], media: [Media] = []) {

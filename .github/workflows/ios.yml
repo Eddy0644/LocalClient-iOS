@@ -177,10 +177,12 @@ jobs:
           path: |
             bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/test.log
             bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/test.outputs/outputs.zip
+            bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/test.outputs/test.xcresult
             bazel-testlogs/submodules/TelegramStringFormatting/TelegramStringFormattingTests/test.log
             bazel-testlogs/submodules/SettingsUI/SettingsUITests/test.log
             bazel-testlogs/Tests/ComposerHarness/ComposerHarnessKeyboardLifetimeTests/test.log
             bazel-testlogs/Tests/ComposerHarness/ComposerHarnessKeyboardLifetimeTests/test.outputs/outputs.zip
+            bazel-testlogs/Tests/ComposerHarness/ComposerHarnessKeyboardLifetimeTests/test.outputs/test.xcresult
           if-no-files-found: warn
           retention-days: 7
 

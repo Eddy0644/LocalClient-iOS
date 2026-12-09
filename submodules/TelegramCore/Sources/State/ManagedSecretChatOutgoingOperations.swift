@@ -84,18 +84,24 @@ private final class ManagedSecretChatOutgoingOperationsHelper {
     }
 }
 
-private func takenImmutableOperation(postbox: Postbox, accountPeerId: PeerId, peerId: PeerId, tagLocalIndex: Int32) -> Signal<PeerMergedOperationLogEntry?, NoError> {
+func takenImmutableOperation(postbox: Postbox, accountPeerId: PeerId, peerId: PeerId, tagLocalIndex: Int32) -> Signal<PeerMergedOperationLogEntry?, NoError> {
     return postbox.transaction { transaction -> PeerMergedOperationLogEntry? in
         var result: PeerMergedOperationLogEntry?
+        var removeUnsequencedReceipt = false
         transaction.operationLogUpdateEntry(peerId: peerId, tag: OperationLogTags.SecretOutgoing, tagLocalIndex: tagLocalIndex, { entry in
             if let entry = entry, let _ = entry.mergedIndex, let operation = entry.contents as? SecretChatOutgoingOperation {
                 if operation.mutable {
                     var contents = operation.contents
                     if case let .readMessagesContent(layer, actionGloballyUniqueId, _) = contents,
                        LocalPrivacySettings.shared.current(accountPeerId: accountPeerId).suppressReadReceipts {
+                        guard let sequenceLayer = SecretChatSequenceBasedLayer(rawValue: layer.rawValue) else {
+                            // Layer 8 has neither sequence slots nor a protocol noop.
+                            removeUnsequencedReceipt = true
+                            return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .none)
+                        }
                         // An allocated secret-chat sequence slot cannot just be dropped. Freeze
                         // an actual encrypted protocol noop in its place, including on retries.
-                        contents = .noop(layer: layer, actionGloballyUniqueId: actionGloballyUniqueId)
+                        contents = .noop(layer: sequenceLayer, actionGloballyUniqueId: actionGloballyUniqueId)
                     }
                     let updatedContents = SecretChatOutgoingOperation(contents: contents, mutable: false, delivered: operation.delivered)
                     result = entry.withUpdatedContents(updatedContents).mergedEntry!
@@ -108,6 +114,9 @@ private func takenImmutableOperation(postbox: Postbox, accountPeerId: PeerId, pe
                 return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .none)
             }
         })
+        if removeUnsequencedReceipt {
+            let _ = transaction.operationLogRemoveEntry(peerId: peerId, tag: OperationLogTags.SecretOutgoing, tagLocalIndex: tagLocalIndex)
+        }
         return result
     }
 }

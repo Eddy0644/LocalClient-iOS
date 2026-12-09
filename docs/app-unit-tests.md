@@ -12,7 +12,9 @@ no replay after disabling protection, and real Postbox for local content consump
 ordinary receipts, and persisted schedule rebasing after uploads. These are deterministic transport regressions,
 including actual Account enqueue/PendingMessageManager sends with their serialized scheduled date, unchanged
 manual schedules, and unsupported bot sends failing without an immediate RPC; not authenticated Telegram-server
-acceptance. The hosted Core target also exercises shared-defaults migration and
+acceptance. Queued secret-chat receipts cover all five protocol layers: mutable layer-8 receipts are removed,
+sequence-based receipts retain their allocated slot as a persistent protocol noop, and already frozen operations
+remain unchanged. Disabling protection does not restore a suppressed receipt. The hosted Core target also exercises shared-defaults migration and
 live Darwin notifications between store instances; it does not claim two extension processes were launched.
 `//submodules/TelegramStringFormatting:TelegramStringFormattingTests`, filtered to `PresenceActivityTests`, covers
 the resulting online window and refresh deadlines without constructing app strings.

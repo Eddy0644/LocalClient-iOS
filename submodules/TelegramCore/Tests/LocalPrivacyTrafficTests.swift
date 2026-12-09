@@ -114,6 +114,64 @@ final class LocalPrivacyTrafficTests: XCTestCase {
         self.fixture.eventually(timeout: 1) { self.contentOperationCount() == 0 }
     }
 
+    func testQueuedSecretReceiptsPreserveSequenceSlotsAndCannotReplayAfterDisablingProtection() throws {
+        for layer: SecretChatLayer in [.layer8, .layer46, .layer73, .layer101, .layer144] {
+            for mutable in [true, false] {
+                LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0.suppressReadReceipts = true }
+                let secretPeerId = PeerId(namespace: Namespaces.Peer.SecretChat, id: PeerId.Id._internalFromInt64Value(Int64(layer.rawValue) * 2 + (mutable ? 1 : 0)))
+                let index = try XCTUnwrap(self.fixture.transaction { transaction -> Int32 in
+                    let index = transaction.operationLogGetNextEntryLocalIndex(peerId: secretPeerId, tag: OperationLogTags.SecretOutgoing)
+                    let operation = SecretChatOutgoingOperation(contents: .readMessagesContent(layer: layer, actionGloballyUniqueId: 123, globallyUniqueIds: [456]), mutable: mutable, delivered: false)
+                    transaction.operationLogAddEntry(peerId: secretPeerId, tag: OperationLogTags.SecretOutgoing, tagLocalIndex: .automatic, tagMergedIndex: .automatic, contents: operation)
+                    return index
+                })
+                let frozen = self.fixture.wait(takenImmutableOperation(postbox: self.fixture.postbox, accountPeerId: self.accountId, peerId: secretPeerId, tagLocalIndex: index), timeout: 1) ?? nil
+                LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0.suppressReadReceipts = false }
+                let retried = self.fixture.wait(takenImmutableOperation(postbox: self.fixture.postbox, accountPeerId: self.accountId, peerId: secretPeerId, tagLocalIndex: index), timeout: 1) ?? nil
+                if mutable && layer == .layer8 {
+                    XCTAssertNil(frozen)
+                    XCTAssertNil(retried)
+                    let count = self.fixture.transaction { transaction -> Int in
+                        var count = 0
+                        transaction.operationLogEnumerateEntries(peerId: secretPeerId, tag: OperationLogTags.SecretOutgoing) { _ in
+                            count += 1
+                            return true
+                        }
+                        return count
+                    }
+                    XCTAssertEqual(count, 0)
+                } else {
+                    let entry = try XCTUnwrap(frozen)
+                    let retry = try XCTUnwrap(retried)
+                    XCTAssertEqual(entry.tagLocalIndex, index)
+                    XCTAssertEqual(retry.tagLocalIndex, index)
+                    XCTAssertEqual(entry.mergedIndex, retry.mergedIndex)
+                    for stored in [entry, retry] {
+                        let operation = try XCTUnwrap(stored.contents as? SecretChatOutgoingOperation)
+                        XCTAssertFalse(operation.mutable)
+                        XCTAssertFalse(operation.delivered)
+                        if mutable {
+                            guard case let .noop(storedLayer, uniqueId) = operation.contents else {
+                                XCTFail("A protected receipt must remain a protocol noop, including after disabling protection")
+                                continue
+                            }
+                            XCTAssertEqual(storedLayer.rawValue, layer.rawValue)
+                            XCTAssertEqual(uniqueId, 123)
+                        } else {
+                            guard case let .readMessagesContent(storedLayer, uniqueId, messageIds) = operation.contents else {
+                                XCTFail("Already frozen encrypted operations must not change on retry")
+                                continue
+                            }
+                            XCTAssertEqual(storedLayer, layer)
+                            XCTAssertEqual(uniqueId, 123)
+                            XCTAssertEqual(messageIds, [456])
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func testDelayedScheduleSurvivesStorageAndRebasesAfterUploadWithoutChangingManualDates() throws {
         let id = MessageId(peerId: self.peerId, namespace: Namespaces.Message.ScheduledLocal, id: 31)
         self.store(id: id, attributes: localPrivacyScheduledAttributes([], enabled: true, timestamp: 100, delay: 15))

@@ -4,6 +4,18 @@ load("//build-system/bazel-utils:plist_fragment.bzl", "plist_fragment")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
+config_setting(
+    name = "explicit_test_simulator",
+    define_values = {"explicitTestSimulator": "true"},
+)
+
+# A rule's env overrides --test_env. CI owns an explicit destination; local runs
+# retain their shared simulator instead of creating a fresh device per test.
+_TEST_SIMULATOR_ENV = select({
+    ":explicit_test_simulator": {},
+    "//conditions:default": {"REUSE_GLOBAL_SIMULATOR": "1"},
+})
+
 # Pinned to a device/OS that actually exists. The default runner picks an invalid device and the
 # test process exits 15 with no diagnostic. Mirrors //submodules/TextFormat:TextFormatTestRunner.
 # Runs before every harness test: the reused test simulator would otherwise keep the previous build.
@@ -85,7 +97,7 @@ ios_unit_test(
     # Reuse ONE named simulator per device/OS ("BAZEL_TEST_<device>_<os>"). Without it the runner asks
     # xctestrunner for a fresh "New-<device>-<os>" simulator per run, and those were left BOOTED —
     # 23 of them after one session, slowing the machine (2026-09-23).
-    env = {"REUSE_GLOBAL_SIMULATOR": "1"},
+    env = _TEST_SIMULATOR_ENV,
     # ContextUI pulls LegacyComponents, whose TGMediaPickerGalleryVideoItemView references
     # MPVolumeView. The app target links MediaPlayer implicitly; a standalone test binary does not.
     linkopts = ["-framework", "MediaPlayer"],
@@ -234,7 +246,7 @@ ios_unit_test(
     # Reuse ONE named simulator per device/OS ("BAZEL_TEST_<device>_<os>"). Without it the runner asks
     # xctestrunner for a fresh "New-<device>-<os>" simulator per run, and those were left BOOTED —
     # 23 of them after one session, slowing the machine (2026-09-23).
-    env = {"REUSE_GLOBAL_SIMULATOR": "1"},
+    env = _TEST_SIMULATOR_ENV,
     linkopts = ["-framework", "MediaPlayer"],
     minimum_os_version = "15.0",
     runner = ":HarnessTestRunner",
@@ -264,7 +276,7 @@ swift_library(
 
 ios_unit_test(
     name = "ComposerHarnessKeyboardLifetimeTests",
-    env = {"REUSE_GLOBAL_SIMULATOR": "1"},
+    env = _TEST_SIMULATOR_ENV,
     linkopts = ["-framework", "MediaPlayer"],
     minimum_os_version = "15.0",
     runner = ":HarnessTestRunner",
@@ -284,7 +296,7 @@ ios_ui_test(
     # Reuse ONE named simulator per device/OS ("BAZEL_TEST_<device>_<os>"). Without it the runner asks
     # xctestrunner for a fresh "New-<device>-<os>" simulator per run, and those were left BOOTED —
     # 23 of them after one session, slowing the machine (2026-09-23).
-    env = {"REUSE_GLOBAL_SIMULATOR": "1"},
+    env = _TEST_SIMULATOR_ENV,
     minimum_os_version = "15.0",
     runner = ":HarnessUITestRunner",
     test_host = ":ComposerHarness",

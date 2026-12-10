@@ -66,8 +66,9 @@ The full harness currently has an unrelated compile failure in `HarnessInlinePla
 accessory-panel closure returns the old component type instead of a candidate array; the privacy build leaves it unchanged.
 The corresponding `HarnessKeyboardLifetimeUITests` requires a real software keyboard, three focus/type/dismiss/page
 action cycles per backend and a leave/return/refocus cycle. CI records it separately as `keyboard-proof-<run>`;
-its explicit simulator destination is paired with `--test_env=REUSE_GLOBAL_SIMULATOR=` to override the harness's
-local shared-simulator default. The value must be empty, not `0`: rules_apple treats any nonempty value as enabled.
+its explicit simulator destination is paired with `--define=explicitTestSimulator=true` from the initial build.
+The harness's BUILD selects an empty environment in that mode; local runs retain `REUSE_GLOBAL_SIMULATOR=1`.
+`--test_env` cannot override the rule's environment, and any nonempty reuse value (including `0`) conflicts with a destination.
 `UI_TEST_LOGS` selects its xcresult path in the existing capture wrapper. Review frame-labelled keyboard/composer
 motion and the formerly obscured page action, not just final screenshots. This host uses production panels/editors
 but not ChatControllerNode's complete layout driver, so it does not establish real-chat inset or iOS 15 device behavior.

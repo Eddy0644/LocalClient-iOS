@@ -120,6 +120,9 @@ final class StateSyncFixture {
             return current
         }, finishInitialization: {
         }))
+        // The manager initializes on its own queue, independently of Postbox and MediaBox.
+        // Finish its atomic-state write before a short test can close and remove storage.
+        let _ = self.accountManager._internalAccountRecordsSync()
 
         let isMainProcess: Bool
         let useCaches: Bool

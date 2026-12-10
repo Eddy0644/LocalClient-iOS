@@ -18,9 +18,6 @@ final class LocalPrivacyTrafficTests: XCTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         self.fixture = try StateSyncFixture(name: "local-privacy-traffic")
-        // AccountManager initializes on its own queue. Even tests without an Account must
-        // finish that initialization before teardown can remove the temporary directory.
-        let _ = self.fixture.accountManager._internalAccountRecordsSync()
         self.originalPreferences = LocalPrivacySettings.shared.current(accountPeerId: self.accountId)
         LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0 = LocalPrivacyPreferences() }
         // Sending and replaying its server confirmation require an initialized account,

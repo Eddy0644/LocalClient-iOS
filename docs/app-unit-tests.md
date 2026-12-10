@@ -17,8 +17,9 @@ acceptance. Queued secret-chat receipts cover all five protocol layers: mutable 
 sequence-based receipts retain their allocated slot as a persistent protocol noop, and already frozen operations
 remain unchanged. Disabling protection does not restore a suppressed receipt. The hosted Core target also exercises shared-defaults migration and
 live Darwin notifications between store instances; it does not claim two extension processes were launched.
-Traffic fixtures finish AccountManager initialization and queued transactions before removing storage, and cancel
-any remaining pending sends during teardown. Failed CI policy tests preserve raw xcresult directories as well as
+The shared StateSyncFixture waits for AccountManager initialization, including its atomic-state write, before any
+test can remove storage; draining Postbox or MediaBox does not drain that separate queue. Traffic tests additionally
+finish queued transactions and cancel remaining pending sends during teardown. Failed CI policy tests preserve raw xcresult directories as well as
 the test log and outputs archive, since a native crash can prevent the archive from being finalized.
 `//submodules/TelegramStringFormatting:TelegramStringFormattingTests`, filtered to `PresenceActivityTests`, covers
 the resulting online window and refresh deadlines without constructing app strings.

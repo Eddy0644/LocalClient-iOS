@@ -677,7 +677,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
         self.peerPresenceManager = PeerPresenceStatusManager(update: { [weak self] in
             if let strongSelf = self, let layoutParams = strongSelf.layoutParams {
                 let (_, apply) = strongSelf.asyncLayout()(layoutParams.0, layoutParams.1, layoutParams.2, layoutParams.3, layoutParams.4, layoutParams.5)
-                let _ = apply()
+                apply().1(false, false)
             }
         })
         

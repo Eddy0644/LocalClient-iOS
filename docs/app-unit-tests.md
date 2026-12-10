@@ -58,6 +58,7 @@ recording into a passing UI check.
 over a real local Postbox. Native/selected approximation and light/dark cases must show recently → online → recently
 → online in place, with matching statuses and stable bounds. Supergroup cache propagation is covered by
 `LocalPresenceReplayTests`; the visual host is not an authenticated supergroup or the complete modern profile screen.
+The expiry assertion covers `ContactsPeerItem` applying its timer-driven layout, not only incoming Postbox updates.
 
 `//Tests/ComposerHarness:ComposerHarnessKeyboardLifetimeTests` exercises the installed panel tap callbacks,
 stale deferred focus, resignation/refocus, editor replacement and custom-input preservation. This focused target

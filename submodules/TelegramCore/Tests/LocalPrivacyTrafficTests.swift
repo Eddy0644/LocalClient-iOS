@@ -36,6 +36,12 @@ final class LocalPrivacyTrafficTests: XCTestCase {
         // Also cancel an intentionally held send when an earlier assertion throws. Dropping
         // ScriptedServer's held array alone does not dispose the sender's subscriber chain.
         self.account?.pendingMessageManager.updatePendingMessageIds([])
+        if let account = self.account {
+            self.server.flush()
+            // Replaying a send confirmation can start a state poll. Finish its real
+            // operation queue before releasing the account and its Postbox.
+            XCTAssertEqual(self.fixture.wait(account.stateManager.addCustomOperation(Signal<Bool, NoError>.single(true)), timeout: 2), true)
+        }
         self.account = nil
         Account.sharedQueue.sync {}
         self.server?.flush()
@@ -254,6 +260,12 @@ final class LocalPrivacyTrafficTests: XCTestCase {
     }
 
     private func makeAccount() -> Account {
+        // The account may poll after applying a send confirmation. An unanswered poll
+        // retains its subscriber/Postbox even when the scripted server drops its entry.
+        self.server.always("updates.getDifference") { _ in
+            return .result(StateSyncApi.differenceEmpty(date: Int32(Date().timeIntervalSince1970), seq: 0))
+        }
+        self.server.always("account.updateDeviceLocked") { _ in .result(Api.Bool.boolTrue) }
         let arguments = NetworkInitializationArguments(apiId: 1, apiHash: "privacy-test", languagesCategory: "ios", appVersion: "test", voipMaxLayer: 0, voipVersions: [], appData: .single(nil), externalRequestVerificationStream: .never(), externalRecaptchaRequestVerification: { _, _ in .never() }, autolockDeadine: .single(nil), encryptionProvider: UnusedEncryptionProvider(), deviceModelName: nil, useBetaFeatures: false, isICloudEnabled: false)
         let account = Account(accountManager: self.fixture.accountManager, id: AccountRecordId(rawValue: 1), basePath: self.fixture.basePath, testingEnvironment: false, postbox: self.fixture.postbox, network: self.network, networkArguments: arguments, peerId: self.accountId, auxiliaryMethods: StateSyncFixture.makeAuxiliaryMethods(), supplementary: true, isSupportUser: false)
         self.account = account

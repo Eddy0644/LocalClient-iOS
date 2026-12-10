@@ -23,7 +23,9 @@ final class LocalPrivacyTrafficTests: XCTestCase {
         let _ = self.fixture.accountManager._internalAccountRecordsSync()
         self.originalPreferences = LocalPrivacySettings.shared.current(accountPeerId: self.accountId)
         LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0 = LocalPrivacyPreferences() }
-        self.fixture.seedAccount(state: nil)
+        // Sending and replaying its server confirmation require an initialized account,
+        // not the pre-bootstrap nil state used by synchronization startup tests.
+        self.fixture.seedAccount(state: AuthorizedAccountState.State(pts: 100, qts: 0, date: Int32(Date().timeIntervalSince1970), seq: 0))
         self.fixture.seedPeers([StateSyncFixture.makeUser(id: self.peerId, accessHash: 42, firstName: "Recipient")])
         self.server = ScriptedServer()
         self.network = Network.makeForTesting(engine: self.server, basePath: self.fixture.basePath + "/network", encryptionProvider: UnusedEncryptionProvider())

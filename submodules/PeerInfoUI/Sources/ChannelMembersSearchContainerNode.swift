@@ -1435,7 +1435,7 @@ public final class ChannelMembersSearchContainerNode: SearchDisplayControllerCon
     override public func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, navigationBarHeight: navigationBarHeight, transition: transition)
         
-        let hadValidLayout = self.validLayout == nil
+        let hadValidLayout = self.validLayout != nil
         self.validLayout = (layout, navigationBarHeight)
         
         let (duration, curve) = listViewAnimationDurationAndCurve(transition: transition)
@@ -1463,6 +1463,9 @@ public final class ChannelMembersSearchContainerNode: SearchDisplayControllerCon
         transition.updateFrame(node: self.emptyResultsTextNode, frame: CGRect(origin: CGPoint(x: layout.safeInsets.left + padding + (layout.size.width - layout.safeInsets.left - layout.safeInsets.right - padding * 2.0 - emptyTextSize.width) / 2.0, y: emptyTitleY + emptyTitleSize.height + emptyTextSpacing), size: emptyTextSize))
         
         if !hadValidLayout {
+            while !self.enqueuedEmptyQueryTransitions.isEmpty {
+                self.dequeueEmptyQueryTransition()
+            }
             while !self.enqueuedTransitions.isEmpty {
                 self.dequeueTransition()
             }

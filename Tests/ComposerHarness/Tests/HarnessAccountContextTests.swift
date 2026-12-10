@@ -77,6 +77,24 @@ final class HarnessAccountContextTests: XCTestCase {
             .theme.overallDarkAppearance)
     }
 
+    func testPresentationSignalUsesConfiguredThemeAndFontSize() {
+        let account = self.makeAccount()
+        for darkTheme in [false, true] {
+            let settings = HarnessSettings()
+            settings.useDarkTheme = darkTheme
+            settings.fontSize = .extraLarge
+            let context = HarnessAccountContext(account: account, settings: settings)
+            let received = self.expectation(description: "configured presentation data")
+            let disposable = (context.sharedContext.presentationData |> take(1)).start(next: { presentationData in
+                XCTAssertEqual(presentationData.theme.overallDarkAppearance, darkTheme)
+                XCTAssertEqual(presentationData.chatFontSize, .extraLarge)
+                received.fulfill()
+            })
+            self.wait(for: [received], timeout: 2)
+            disposable.dispose()
+        }
+    }
+
     /// `-harness-font-size` must reach the presentation data the panel reads its size from.
     func testTheFontSizeReachesThePresentationData() {
         let account = self.makeAccount()

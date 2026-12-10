@@ -7,7 +7,7 @@ import TelegramUIPreferences
 import AccountContext
 import Display
 
-/// The live members are the ones `ChatTextInputPanelNode` actually reads. Everything else lives in
+/// The live members are the ones the production composer and member-search hosts read. Everything else lives in
 /// `HarnessSharedAccountContext+Generated.swift` and traps. See the design doc §4.1 for the table
 /// of read sites.
 public final class HarnessSharedAccountContext: SharedAccountContext {
@@ -59,6 +59,11 @@ public final class HarnessSharedAccountContext: SharedAccountContext {
     /// Read at `ChatTextInputPanelNode.swift:1254`, `:4355`, `:4447`.
     public var currentPresentationData: Atomic<PresentationData> {
         return self.presentationDataValue
+    }
+
+    /// Configuration is fixed for this context's lifetime; a theme change rebuilds the host.
+    public var presentationData: Signal<PresentationData, NoError> {
+        return .single(self.presentationDataValue.with { $0 })
     }
 
     /// Read at `ChatTextInputPanelNode.swift:870-881` — this is the backend switch, and it is the

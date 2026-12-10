@@ -259,14 +259,18 @@ swift_library(
     name = "ComposerHarnessKeyboardLifetimeTestsLib",
     testonly = True,
     srcs = [
+        "Tests/HarnessAccountContextTests.swift",
         "Tests/HarnessEngineTestSupport.swift",
         "Tests/HarnessKeyboardLifetimeTests.swift",
     ],
     deps = [
         ":ComposerHarnessLib",
         ":HarnessAppContext",
+        "//submodules/AccountContext",
         "//submodules/Display",
+        "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/TelegramCore",
+        "//submodules/TelegramUIPreferences",
         "//submodules/ChatPresentationInterfaceState",
         "//submodules/TelegramUI/Components/Chat/ChatInputTextNode",
         "//submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode",

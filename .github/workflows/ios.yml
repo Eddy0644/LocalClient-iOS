@@ -113,8 +113,7 @@ jobs:
             --bazelUserRoot="$RUNNER_TEMP/bazel" test \
             --configurationPath=build-input/ci-configuration.json \
             --codesigningInformationPath=build-input/codesigning \
-            --target=//Tests/ComposerHarness:ComposerHarnessKeyboardLifetimeTests \
-            --testFilter=HarnessKeyboardLifetimeTests 2>&1 | tee "$RUNNER_TEMP/build.log"
+            --target=//Tests/ComposerHarness:ComposerHarnessKeyboardLifetimeTests 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check settings surface
         id: settings_surface
@@ -131,6 +130,7 @@ jobs:
 
       - name: Check keyboard surface
         id: keyboard_surface
+        if: ${{ !cancelled() && (success() || steps.settings_surface.outcome == 'failure') }}
         timeout-minutes: 20
         shell: bash
         run: |

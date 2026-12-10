@@ -4,7 +4,7 @@
 //   python3 Tests/ComposerHarness/Tools/generate_harness_stubs.py \
 //     --source submodules/AccountContext/Sources/AccountContext.swift \
 //     --protocol SharedAccountContext --conformer HarnessSharedAccountContext \
-//     --exclude currentPresentationData,immediateExperimentalUISettings,currentChatSettings,energyUsageSettings,mainWindow,accountManager,applicationBindings \
+//     --exclude currentPresentationData,presentationData,immediateExperimentalUISettings,currentChatSettings,energyUsageSettings,mainWindow,accountManager,applicationBindings \
 //     > Tests/ComposerHarness/AppContext/HarnessSharedAccountContext+Generated.swift
 //
 // Every member here TRAPS and names itself. A stub returning a plausible constant is
@@ -41,9 +41,6 @@ extension HarnessSharedAccountContext {
     }
     public var appLockContext : AppLockContext {
         fatalError("harness: SharedAccountContext.appLockContext is not provided")
-    }
-    public var presentationData : Signal<PresentationData, NoError> {
-        fatalError("harness: SharedAccountContext.presentationData is not provided")
     }
     public var currentAutomaticMediaDownloadSettings : MediaAutoDownloadSettings {
         fatalError("harness: SharedAccountContext.currentAutomaticMediaDownloadSettings is not provided")

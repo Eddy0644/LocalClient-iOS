@@ -59,15 +59,18 @@ over a real local Postbox. Native/selected approximation and light/dark cases mu
 → online in place, with matching statuses and stable bounds. Supergroup cache propagation is covered by
 `LocalPresenceReplayTests`; the visual host is not an authenticated supergroup or the complete modern profile screen.
 The expiry assertion covers `ContactsPeerItem` applying its timer-driven layout, not only incoming Postbox updates.
+Search is submitted before the first layout, so its queued results must render without a second layout or gesture.
 
 `//Tests/ComposerHarness:ComposerHarnessKeyboardLifetimeTests` exercises the installed panel tap callbacks,
 stale deferred focus, resignation/refocus, editor replacement and custom-input preservation. This focused target
-compiles the same test file and shared support as the full Composer harness, with no omitted cases or assertions.
+also runs `HarnessAccountContextTests`, including the configured theme/font-size signal consumed by member search.
+It compiles the same test files and shared support as the full Composer harness, with no omitted cases or assertions.
 The full harness currently has an unrelated compile failure in `HarnessInlinePlaceholderTests.swift:90`: its
 accessory-panel closure returns the old component type instead of a candidate array; the privacy build leaves it unchanged.
 The corresponding `HarnessKeyboardLifetimeUITests` requires a real software keyboard, three focus/type/dismiss/page
 action cycles per backend and a leave/return/refocus cycle. CI records it separately as `keyboard-proof-<run>`;
-its explicit simulator destination is paired with `--define=explicitTestSimulator=true` from the initial build.
+it still runs after a settings-surface failure, while either failure continues to block IPA packaging.
+Its explicit simulator destination is paired with `--define=explicitTestSimulator=true` from the initial build.
 The harness's BUILD selects an empty environment in that mode; local runs retain `REUSE_GLOBAL_SIMULATOR=1`.
 `--test_env` cannot override the rule's environment, and any nonempty reuse value (including `0`) conflicts with a destination.
 `UI_TEST_LOGS` selects its xcresult path in the existing capture wrapper. Review frame-labelled keyboard/composer

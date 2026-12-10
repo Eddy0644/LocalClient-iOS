@@ -83,6 +83,9 @@ jobs:
           xcrun simctl bootstatus "$DEVICE" -b
           # Present the owned simulator in Device Hub for visual evidence.
           open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+          # Composer's local runner defaults to a shared simulator. A custom destination
+          # requires an empty override ("0" is still nonempty to rules_apple).
+          printf 'test --test_env=REUSE_GLOBAL_SIMULATOR=\n' >> build-input/ci.bazelrc
           printf 'test --test_arg=--destination=platform=ios_simulator,id=%s\n' "$DEVICE" >> build-input/ci.bazelrc
 
       - name: Check local policy and keyboard lifetime

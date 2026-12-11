@@ -8,6 +8,10 @@ import TelegramApi
 /// widget, state and text (`botInlineMessageWidget`, the 2026-10-27 schema's `#baa17834`), persists in the results cache,
 /// and its outgoing message carries the widget as the echo's media, except in a secret chat, which cannot carry one.
 final class ChatContextResultWidgetTests: XCTestCase {
+    override func setUpWithError() throws {
+        initializeAccountManagement()
+    }
+
     private func apiWidgetMessage(message: String = "Play") -> Api.BotInlineMessage {
         let flags: Int32 = (1 << 0) | (1 << 1) | (1 << 3) | (1 << 4)
         return .botInlineMessageWidget(.init(flags: flags, width: 300, height: 0, payload: Buffer(data: Data([1, 2, 3])), publicData: "p", publicDataHash: 7, chatData: "c", replyMarkup: nil, widgetId: 42, message: message, entities: [.messageEntityBold(.init(offset: 0, length: 4))]))

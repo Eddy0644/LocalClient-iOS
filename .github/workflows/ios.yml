@@ -208,30 +208,11 @@ jobs:
             python3 -u build-system/run_prebuilt_ios_test.py \
             //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" --timeout=900 2>&1 | tee "$RUNNER_TEMP/build.log"
 
-      - name: Check iPad window keyboard policy
-        id: ipad_policy
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
-        timeout-minutes: 15
-        shell: bash
-        run: |
-          set -euo pipefail
-          xcrun simctl shutdown "$CI_SIMULATOR_UDID"
-          IPAD=$(xcrun simctl create WindowKeyboardIPadCI com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
-          echo "IPAD_SIMULATOR_UDID=$IPAD" >> "$GITHUB_ENV"
-          xcrun simctl boot "$IPAD"
-          xcrun simctl bootstatus "$IPAD" -b
-          python3 -u build-system/run_prebuilt_ios_test.py \
-            //submodules/Display:WindowKeyboardLayoutIPadTests "$IPAD" --timeout=300 2>&1 | tee "$RUNNER_TEMP/build.log"
-
       - name: Release settings simulator
         if: always() && env.CI_SIMULATOR_UDID != ''
         run: |
           xcrun simctl shutdown "$CI_SIMULATOR_UDID" || true
           xcrun simctl delete "$CI_SIMULATOR_UDID"
-          if [ -n "${IPAD_SIMULATOR_UDID:-}" ]; then
-            xcrun simctl shutdown "$IPAD_SIMULATOR_UDID" || true
-            xcrun simctl delete "$IPAD_SIMULATOR_UDID"
-          fi
 
       - name: Upload chat lifecycle proof
         uses: actions/upload-artifact@v4
@@ -250,13 +231,72 @@ jobs:
           path: |
             bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests
             bazel-testlogs/submodules/Display/WindowKeyboardLayoutTests
-            bazel-testlogs/submodules/Display/WindowKeyboardLayoutIPadTests
             bazel-testlogs/Tests/ChatLifecycleHarness/ChatSendCompletionTests
           if-no-files-found: warn
           retention-days: 7
 
+  native_ipad_tests:
+    needs: build_native_tests
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Select toolchain
+        run: |
+          XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          xcodebuild -version
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-tests-${{ github.run_number }}
+          path: ${{ runner.temp }}/prebuilt-tests
+
+      - name: Restore prebuilt native tests
+        run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz"
+
+      - name: Prepare iPad simulator
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEVICE=$(xcrun simctl create WindowKeyboardIPadCI com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+
+      - name: Check iPad window keyboard policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -u build-system/run_prebuilt_ios_test.py \
+            //submodules/Display:WindowKeyboardLayoutIPadTests "$CI_SIMULATOR_UDID" --timeout=300 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Release iPad simulator
+        if: always() && env.CI_SIMULATOR_UDID != ''
+        run: |
+          xcrun simctl shutdown "$CI_SIMULATOR_UDID" || true
+          xcrun simctl delete "$CI_SIMULATOR_UDID"
+
+      - name: Upload failed iPad policy evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-policy-failure-${{ github.run_number }}
+          path: bazel-testlogs/submodules/Display/WindowKeyboardLayoutIPadTests
+          if-no-files-found: warn
+          retention-days: 7
+
   build_device:
-    needs: native_tests
+    needs: [native_tests, native_ipad_tests]
     runs-on: xcode-27
     timeout-minutes: 360
     steps:

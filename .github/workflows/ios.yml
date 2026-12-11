@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  build_native_tests:
     runs-on: xcode-27
     timeout-minutes: 360
     steps:
@@ -74,13 +74,81 @@ jobs:
               --target="$TARGET" 2>&1 | tee "$RUNNER_TEMP/build.log"
           done
 
+      - name: Export prebuilt native tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$BAZEL_BINARY" --output_user_root="$RUNNER_TEMP/bazel" shutdown
+          INPUTS=()
+          for TARGET in \
+            Tests/ChatLifecycleHarness/ChatSendCompletionTests \
+            Tests/ChatLifecycleHarness/ChatLifecycleUITests \
+            submodules/Display/WindowKeyboardLayoutTests \
+            submodules/Display/WindowKeyboardLayoutIPadTests \
+            submodules/TelegramCore/LocalPrivacySettingsTests; do
+            INPUTS+=("bazel-bin/$TARGET" "bazel-bin/$TARGET.runfiles")
+          done
+          # Dereference Bazel's build-machine symlinks; include only declared test runfiles.
+          tar -czhf "$RUNNER_TEMP/native-tests.tar.gz" "${INPUTS[@]}"
+
+      - name: Upload prebuilt native tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-tests-${{ github.run_number }}
+          path: ${{ runner.temp }}/native-tests.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-build-diagnostics-${{ github.run_number }}
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Save dependency downloads
+        if: always() && steps.repositories.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/telegram-bazel-repository
+          key: ${{ steps.repositories.outputs.cache-primary-key }}
+
+  native_tests:
+    needs: build_native_tests
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Select toolchain
+        run: |
+          XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          xcodebuild -version
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-tests-${{ github.run_number }}
+          path: ${{ runner.temp }}/prebuilt-tests
+
+      - name: Restore prebuilt native tests
+        run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz"
+
       - name: Prepare settings simulator
+        id: simulator
         timeout-minutes: 10
         shell: bash
         run: |
           set -euo pipefail
-          # Keep compiled products, but release compiler workers before booting UIKit.
-          "$BAZEL_BINARY" --output_user_root="$RUNNER_TEMP/bazel" shutdown
           DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
           echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
@@ -89,8 +157,8 @@ jobs:
           # Present the owned simulator in Device Hub for visual evidence.
           open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
 
-      - name: Check send acceptance and window geometry
-        id: local_policy
+      - name: Check send acceptance
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -98,22 +166,43 @@ jobs:
             //submodules/TelegramCore:LocalPrivacySettingsTests "$CI_SIMULATOR_UDID" --timeout=300 \
             --filter=LocalPrivacyTrafficTests \
             --output=bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/traffic 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Check inline-result acceptance
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
           python3 -u build-system/run_prebuilt_ios_test.py \
             //submodules/TelegramCore:LocalPrivacySettingsTests "$CI_SIMULATOR_UDID" --timeout=300 \
             --filter=ChatContextResultWidgetTests \
             --output=bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/inline 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Check window keyboard geometry
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
           python3 -u build-system/run_prebuilt_ios_test.py \
             //submodules/Display:WindowKeyboardLayoutTests "$CI_SIMULATOR_UDID" --timeout=300 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Check send completion
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
           python3 -u build-system/run_prebuilt_ios_test.py \
             //Tests/ChatLifecycleHarness:ChatSendCompletionTests "$CI_SIMULATOR_UDID" --timeout=300 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check window keyboard and delayed send surface
         id: chat_surface
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
         timeout-minutes: 20
         shell: bash
         run: |
           set -euo pipefail
-          xcrun simctl uninstall "$CI_SIMULATOR_UDID" org.eddy0644.ChatLifecycleHarness
+          if xcrun simctl get_app_container "$CI_SIMULATOR_UDID" org.eddy0644.ChatLifecycleHarness app >/dev/null 2>&1; then
+            xcrun simctl uninstall "$CI_SIMULATOR_UDID" org.eddy0644.ChatLifecycleHarness
+          fi
           UI_TEST_LOGS=bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests \
             bash build-system/capture_local_settings.sh "$RUNNER_TEMP/chat-lifecycle-proof" "$CI_SIMULATOR_UDID" -- \
             python3 -u build-system/run_prebuilt_ios_test.py \
@@ -121,7 +210,7 @@ jobs:
 
       - name: Check iPad window keyboard policy
         id: ipad_policy
-        if: ${{ !cancelled() && (success() || steps.chat_surface.outcome == 'failure') }}
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
         timeout-minutes: 15
         shell: bash
         run: |
@@ -154,7 +243,7 @@ jobs:
           retention-days: 14
 
       - name: Upload failed policy evidence
-        if: failure() && (steps.local_policy.outcome == 'failure' || steps.ipad_policy.outcome == 'failure')
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: policy-failure-${{ github.run_number }}
@@ -166,10 +255,38 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Clean simulator outputs
+  build_device:
+    needs: native_tests
+    runs-on: xcode-27
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Select toolchain
         run: |
-          # Simulator objects are not reusable by the device build; reclaim only our build outputs.
-          python3 build-system/Make/Make.py --bazelUserRoot="$RUNNER_TEMP/bazel" clean
+          XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          xcodebuild -version
+          df -h .
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/telegram-bazel-repository
+          key: repositories-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.gitmodules', 'versions.json') }}
+          restore-keys: repositories-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Prepare build
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: python3 build-system/ci.py configure
 
       - name: Build device archive
         shell: bash
@@ -201,9 +318,3 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-      - name: Save dependency downloads
-        if: always() && steps.repositories.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/Library/Caches/telegram-bazel-repository
-          key: ${{ steps.repositories.outputs.cache-primary-key }}

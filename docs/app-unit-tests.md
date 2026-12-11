@@ -99,6 +99,8 @@ but not ChatControllerNode's complete layout driver, so it does not establish re
 notification shape, including a 375×812 viewport, stale or missing private keyboard surfaces, show/hide, moving
 windows, floating keyboards, hardware/accessory policy and interactive cancellation. A private keyboard view's
 start frame must never replace UIKit's notified end frame, and an input-mode timer must not resurrect a hidden inset.
+The fixture attaches its native window to the test host's foreground UIWindowScene before installing the root,
+matching the lifecycle UI host; a detached window cannot exercise UIKit's screen-to-window coordinate conversion.
 These deterministic cases do not claim an iOS 15 runtime or a physical iPhone 12 mini.
 
 `//Tests/ChatLifecycleHarness:ChatSendCompletionTests` exercises the production per-send acceptance/history

@@ -56,10 +56,11 @@ final class WindowKeyboardLayoutTests: XCTestCase {
         let privateKeyboardView: UIView
         private weak var previousKeyWindow: UIWindow?
 
-        init(frame: CGRect = UIScreen.main.bounds) {
+        init(frame: CGRect = UIScreen.main.bounds) throws {
             precondition(Thread.isMainThread)
-            self.previousKeyWindow = UIApplication.shared.windows.first(where: \.isKeyWindow)
-            let (nativeWindow, host) = nativeWindowHostView(windowScene: nil)
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first(where: { $0.activationState == .foregroundActive }))
+            self.previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+            let (nativeWindow, host) = nativeWindowHostView(windowScene: scene)
             self.nativeWindow = nativeWindow
             self.host = host
             nativeWindow.frame = frame
@@ -133,8 +134,8 @@ final class WindowKeyboardLayoutTests: XCTestCase {
         }
     }
 
-    func testNilObjectEndFrameWinsOverStalePrivateStartFrameOnShowAndHide() {
-        let fixture = Fixture()
+    func testNilObjectEndFrameWinsOverStalePrivateStartFrameOnShowAndHide() throws {
+        let fixture = try Fixture()
         defer { fixture.close() }
         let screen = fixture.nativeWindow.screen.bounds
         let shown = CGRect(x: screen.minX, y: screen.maxY - 300.0, width: screen.width, height: 300.0)
@@ -151,10 +152,10 @@ final class WindowKeyboardLayoutTests: XCTestCase {
         }
     }
 
-    func testIPhone12MiniSizedViewportUsesScreenCoordinatesWithNilObject() {
+    func testIPhone12MiniSizedViewportUsesScreenCoordinatesWithNilObject() throws {
         let screen = UIScreen.main.bounds
         let frame = CGRect(x: 0.0, y: screen.maxY - 812.0, width: 375.0, height: 812.0)
-        let fixture = Fixture(frame: frame)
+        let fixture = try Fixture(frame: frame)
         defer { fixture.close() }
         let shown = CGRect(x: frame.minX, y: frame.maxY - 300.0, width: frame.width, height: 300.0)
         let hidden = shown.offsetBy(dx: 0.0, dy: 300.0)
@@ -167,8 +168,8 @@ final class WindowKeyboardLayoutTests: XCTestCase {
         fixture.assertHeight(nil)
     }
 
-    func testMissingPrivateSurfaceDoesNotErasePublicKeyboardGeometry() {
-        let fixture = Fixture()
+    func testMissingPrivateSurfaceDoesNotErasePublicKeyboardGeometry() throws {
+        let fixture = try Fixture()
         defer { fixture.close() }
         fixture.statusHost.keyboardView = nil
         fixture.statusHost.keyboardWindow = nil
@@ -184,10 +185,10 @@ final class WindowKeyboardLayoutTests: XCTestCase {
         fixture.assertHeight(nil)
     }
 
-    func testMovingWindowReprojectsLastFrameWithoutAnotherNotification() {
+    func testMovingWindowReprojectsLastFrameWithoutAnotherNotification() throws {
         let screen = UIScreen.main.bounds
         var frame = CGRect(x: 20.0, y: 40.0, width: min(350.0, screen.width - 40.0), height: screen.height - 200.0)
-        let fixture = Fixture(frame: frame)
+        let fixture = try Fixture(frame: frame)
         defer { fixture.close() }
         fixture.post(CGRect(x: screen.minX, y: screen.maxY - 300.0, width: screen.width, height: 300.0))
         fixture.assertHeight(140.0)
@@ -204,8 +205,8 @@ final class WindowKeyboardLayoutTests: XCTestCase {
         fixture.assertHeight(nil)
     }
 
-    func testFloatingAndUndockedFramesDoNotReserveBottomInset() {
-        let fixture = Fixture()
+    func testFloatingAndUndockedFramesDoNotReserveBottomInset() throws {
+        let fixture = try Fixture()
         defer { fixture.close() }
         let screen = fixture.nativeWindow.screen.bounds
         fixture.post(CGRect(x: 0.0, y: screen.maxY - 300.0, width: screen.width, height: 300.0))
@@ -217,7 +218,7 @@ final class WindowKeyboardLayoutTests: XCTestCase {
     }
 
     func testHardwareKeyboardBarAndRealResponderAccessoryKeepTheirExistingPolicy() throws {
-        let fixture = Fixture()
+        let fixture = try Fixture()
         defer { fixture.close() }
         let screen = fixture.nativeWindow.screen.bounds
         let isTablet = try XCTUnwrap(fixture.controller.layouts.last).deviceMetrics.type == .tablet
@@ -235,8 +236,8 @@ final class WindowKeyboardLayoutTests: XCTestCase {
         fixture.assertHeight(nil)
     }
 
-    func testHiddenRotationAndInputModeChangeCannotRevivePrivateKeyboardHeight() {
-        let fixture = Fixture()
+    func testHiddenRotationAndInputModeChangeCannotRevivePrivateKeyboardHeight() throws {
+        let fixture = try Fixture()
         defer { fixture.close() }
         let screen = fixture.nativeWindow.screen.bounds
         let responder = fixture.addResponder()
@@ -264,10 +265,10 @@ final class WindowKeyboardLayoutTests: XCTestCase {
         fixture.assertHeight(nil)
     }
 
-    func testNotificationDuringPendingResizeIsReprojectedBeforeControllerLayout() {
+    func testNotificationDuringPendingResizeIsReprojectedBeforeControllerLayout() throws {
         let screen = UIScreen.main.bounds
         var frame = CGRect(x: 20.0, y: 40.0, width: min(350.0, screen.width - 40.0), height: screen.height - 200.0)
-        let fixture = Fixture(frame: frame)
+        let fixture = try Fixture(frame: frame)
         defer { fixture.close() }
         fixture.host.isUpdatingOrientationLayout = true
         fixture.post(CGRect(x: 0.0, y: screen.maxY - 300.0, width: screen.width, height: 300.0))
@@ -279,7 +280,7 @@ final class WindowKeyboardLayoutTests: XCTestCase {
     }
 
     func testScreenObjectAndAnimationMetadataReachController() throws {
-        let fixture = Fixture()
+        let fixture = try Fixture()
         defer { fixture.close() }
         let screen = fixture.nativeWindow.screen
         fixture.post(CGRect(x: 0.0, y: screen.bounds.maxY - 300.0, width: screen.bounds.width, height: 300.0), object: screen, duration: 0.37, curve: 7)
@@ -301,7 +302,7 @@ final class WindowKeyboardLayoutTests: XCTestCase {
     }
 
     func testInteractiveDragAndCancellationKeepAuthoritativeBaseHeight() throws {
-        let fixture = Fixture()
+        let fixture = try Fixture()
         defer { fixture.close() }
         let screen = fixture.nativeWindow.screen.bounds
         let responder = fixture.addResponder()

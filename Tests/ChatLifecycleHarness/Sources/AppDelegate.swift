@@ -6,6 +6,7 @@ import SwiftSignalKit
 import Postbox
 import TelegramCore
 import TelegramPresentationData
+import AccountContext
 import ChatInterfaceState
 import ChatPresentationInterfaceState
 import ChatTextInputPanelNode

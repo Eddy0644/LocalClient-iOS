@@ -59,13 +59,13 @@ jobs:
         run: |
           set -euo pipefail
           for TARGET in \
+            //Tests/ChatLifecycleHarness:ChatSendCompletionTests \
+            //Tests/ChatLifecycleHarness:ChatLifecycleUITests \
             //submodules/Display:WindowKeyboardLayoutTests \
             //submodules/Display:WindowKeyboardLayoutIPadTests \
-            //submodules/TelegramCore:LocalPrivacySettingsTests \
-            //Tests/ChatLifecycleHarness:ChatSendCompletionTests \
-            //Tests/ChatLifecycleHarness:ChatLifecycleUITests; do
+            //submodules/TelegramCore:LocalPrivacySettingsTests; do
             python3 -u build-system/Make/Make.py \
-              --bazelUserRoot="$RUNNER_TEMP/bazel" build \
+              --bazelUserRoot="$RUNNER_TEMP/bazel" build --continueOnError \
               --configurationPath=build-input/ci-configuration.json \
               --codesigningInformationPath=build-input/codesigning \
               --configuration=debug_sim_arm64 --buildNumber=10000 \

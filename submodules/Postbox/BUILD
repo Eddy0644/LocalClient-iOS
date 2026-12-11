@@ -54,6 +54,7 @@ package_group(
 package_group(
     name = "test_clients",
     packages = [
+        "//Tests/ChatLifecycleHarness",
         "//Tests/ComposerHarness",
         "//Tests/LocalSettingsHarness",
         "//submodules/TelegramStringFormatting",

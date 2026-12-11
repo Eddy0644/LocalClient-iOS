@@ -51,8 +51,10 @@ jobs:
           python3 build-system/ci.py configure
           printf 'build --define=explicitTestSimulator=true\n' >> build-input/ci.bazelrc
 
-      - name: Check packaging policy
-        run: python3 -m unittest discover -s build-system/tests -p test_ci.py
+      - name: Check packaging and test runner policy
+        run: |
+          python3 -m unittest discover -s build-system/tests -p test_ci.py
+          python3 -m unittest discover -s build-system/tests -p test_prebuilt_ios_test.py
 
       - name: Build native test hosts
         shell: bash
@@ -86,35 +88,24 @@ jobs:
           xcrun simctl bootstatus "$DEVICE" -b
           # Present the owned simulator in Device Hub for visual evidence.
           open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
-          printf 'test --test_arg=--destination=platform=ios_simulator,id=%s\n' "$DEVICE" >> build-input/ci.bazelrc
 
       - name: Check send acceptance and window geometry
         id: local_policy
         shell: bash
         run: |
           set -euo pipefail
-          python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
-            --configurationPath=build-input/ci-configuration.json \
-            --codesigningInformationPath=build-input/codesigning \
-            --target=//submodules/TelegramCore:LocalPrivacySettingsTests \
-            --testFilter=LocalPrivacyTrafficTests 2>&1 | tee "$RUNNER_TEMP/build.log"
-          python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
-            --configurationPath=build-input/ci-configuration.json \
-            --codesigningInformationPath=build-input/codesigning \
-            --target=//submodules/TelegramCore:LocalPrivacySettingsTests \
-            --testFilter=ChatContextResultWidgetTests 2>&1 | tee "$RUNNER_TEMP/build.log"
-          python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
-            --configurationPath=build-input/ci-configuration.json \
-            --codesigningInformationPath=build-input/codesigning \
-            --target=//submodules/Display:WindowKeyboardLayoutTests 2>&1 | tee "$RUNNER_TEMP/build.log"
-          python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
-            --configurationPath=build-input/ci-configuration.json \
-            --codesigningInformationPath=build-input/codesigning \
-            --target=//Tests/ChatLifecycleHarness:ChatSendCompletionTests 2>&1 | tee "$RUNNER_TEMP/build.log"
+          python3 -u build-system/run_prebuilt_ios_test.py \
+            //submodules/TelegramCore:LocalPrivacySettingsTests "$CI_SIMULATOR_UDID" --timeout=300 \
+            --filter=LocalPrivacyTrafficTests \
+            --output=bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/traffic 2>&1 | tee "$RUNNER_TEMP/build.log"
+          python3 -u build-system/run_prebuilt_ios_test.py \
+            //submodules/TelegramCore:LocalPrivacySettingsTests "$CI_SIMULATOR_UDID" --timeout=300 \
+            --filter=ChatContextResultWidgetTests \
+            --output=bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/inline 2>&1 | tee "$RUNNER_TEMP/build.log"
+          python3 -u build-system/run_prebuilt_ios_test.py \
+            //submodules/Display:WindowKeyboardLayoutTests "$CI_SIMULATOR_UDID" --timeout=300 2>&1 | tee "$RUNNER_TEMP/build.log"
+          python3 -u build-system/run_prebuilt_ios_test.py \
+            //Tests/ChatLifecycleHarness:ChatSendCompletionTests "$CI_SIMULATOR_UDID" --timeout=300 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check window keyboard and delayed send surface
         id: chat_surface
@@ -125,11 +116,8 @@ jobs:
           xcrun simctl uninstall "$CI_SIMULATOR_UDID" org.eddy0644.ChatLifecycleHarness
           UI_TEST_LOGS=bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests \
             bash build-system/capture_local_settings.sh "$RUNNER_TEMP/chat-lifecycle-proof" "$CI_SIMULATOR_UDID" -- \
-            python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
-            --configurationPath=build-input/ci-configuration.json \
-            --codesigningInformationPath=build-input/codesigning \
-            --target=//Tests/ChatLifecycleHarness:ChatLifecycleUITests 2>&1 | tee "$RUNNER_TEMP/build.log"
+            python3 -u build-system/run_prebuilt_ios_test.py \
+            //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" --timeout=900 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check iPad window keyboard policy
         id: ipad_policy
@@ -143,19 +131,8 @@ jobs:
           echo "IPAD_SIMULATOR_UDID=$IPAD" >> "$GITHUB_ENV"
           xcrun simctl boot "$IPAD"
           xcrun simctl bootstatus "$IPAD" -b
-          IPAD="$IPAD" python3 - <<'PY'
-          import os
-          from pathlib import Path
-          path = Path('build-input/ci.bazelrc')
-          lines = [line for line in path.read_text().splitlines() if not line.startswith('test --test_arg=--destination=')]
-          lines.append('test --test_arg=--destination=platform=ios_simulator,id=' + os.environ['IPAD'])
-          path.write_text('\n'.join(lines) + '\n')
-          PY
-          python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
-            --configurationPath=build-input/ci-configuration.json \
-            --codesigningInformationPath=build-input/codesigning \
-            --target=//submodules/Display:WindowKeyboardLayoutIPadTests 2>&1 | tee "$RUNNER_TEMP/build.log"
+          python3 -u build-system/run_prebuilt_ios_test.py \
+            //submodules/Display:WindowKeyboardLayoutIPadTests "$IPAD" --timeout=300 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Release settings simulator
         if: always() && env.CI_SIMULATOR_UDID != ''
@@ -182,15 +159,10 @@ jobs:
         with:
           name: policy-failure-${{ github.run_number }}
           path: |
-            bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/test.log
-            bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/test.outputs/outputs.zip
-            bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/test.outputs/test.xcresult
-            bazel-testlogs/submodules/Display/WindowKeyboardLayoutTests/test.log
-            bazel-testlogs/submodules/Display/WindowKeyboardLayoutTests/test.outputs
-            bazel-testlogs/submodules/Display/WindowKeyboardLayoutIPadTests/test.log
-            bazel-testlogs/submodules/Display/WindowKeyboardLayoutIPadTests/test.outputs
-            bazel-testlogs/Tests/ChatLifecycleHarness/ChatSendCompletionTests/test.log
-            bazel-testlogs/Tests/ChatLifecycleHarness/ChatSendCompletionTests/test.outputs
+            bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests
+            bazel-testlogs/submodules/Display/WindowKeyboardLayoutTests
+            bazel-testlogs/submodules/Display/WindowKeyboardLayoutIPadTests
+            bazel-testlogs/Tests/ChatLifecycleHarness/ChatSendCompletionTests
           if-no-files-found: warn
           retention-days: 7
 

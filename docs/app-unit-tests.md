@@ -21,6 +21,13 @@ The shared StateSyncFixture waits for AccountManager initialization, including i
 test can remove storage; draining Postbox or MediaBox does not drain that separate queue. Traffic tests additionally
 finish queued transactions and cancel remaining pending sends during teardown. Failed CI policy tests preserve raw xcresult directories as well as
 the test log and outputs archive, since a native crash can prevent the archive from being finalized.
+CI builds the focused targets first, shuts down Bazel, then invokes their unmodified generated rules_apple launchers
+through `build-system/run_prebuilt_ios_test.py`. This keeps compiler/server memory separate from native test execution;
+it does not change XCTest filters, the runner's 150-second startup watchdog, or medium/large target deadlines
+(300/900 seconds). The wrapper supplies the Bazel runfiles/test-output environment and preserves native exit status.
+Timeouts terminate the launcher's process group, including surviving descendants. Memory/process snapshots, bounded
+simulator logs and stack samples accompany failures; separate Core filters retain separate results. This execution
+isolation follows two pre-test startup failures, not a claim that memory pressure was proven to cause them.
 `//submodules/TelegramStringFormatting:TelegramStringFormattingTests`, filtered to `PresenceActivityTests`, covers
 the resulting online window and refresh deadlines without constructing app strings.
 `//submodules/SettingsUI:SettingsUITests`, filtered to

@@ -1,0 +1,80 @@
+import XCTest
+
+final class ChatLifecycleUITests: XCTestCase {
+    private func capture(_ app: XCUIApplication, _ name: String) {
+        NSLog("LOCAL_SETTINGS_CAPTURE %.6f %@", Date().timeIntervalSince1970, name)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        self.add(attachment)
+    }
+
+    private func wait(_ object: Any, _ predicate: String, _ arguments: [Any], timeout: Double = 5, file: StaticString = #filePath, line: UInt = #line) {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: predicate, argumentArray: arguments), object: object)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: timeout), .completed, file: file, line: line)
+    }
+
+    private func exercise(engine: Bool) {
+        let app = XCUIApplication()
+        if engine { app.launchArguments = ["-engine"] }
+        app.launch()
+        defer { app.terminate() }
+        let backend = engine ? "engine" : "legacy"
+        let state = app.staticTexts["lifecycle.state"]
+        XCTAssertTrue(state.waitForExistence(timeout: 45))
+        self.wait(state, "value CONTAINS %@", ["backend=\(backend)"])
+        let editor = app.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        let restingY = editor.frame.minY
+        let keyboard = app.keyboards.firstMatch
+        let page = app.buttons["lifecycle.pageAction"]
+        self.capture(app, "window-\(backend)-resting")
+        for cycle in 1 ... 3 {
+            editor.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).press(forDuration: 0.2)
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+            self.wait(state, "NOT (value CONTAINS %@)", ["inputHeight=0\n"])
+            XCTAssertLessThan(editor.frame.maxY, keyboard.frame.minY + 2, "composer is covered by keyboard")
+            XCTAssertLessThan(editor.frame.minY, restingY - 100, "production window did not lift the composer")
+            app.typeText("Q")
+            self.capture(app, "window-\(backend)-cycle\(cycle)-focused")
+            app.buttons["lifecycle.dismiss"].press(forDuration: 0.2)
+            self.wait(keyboard, "exists == false", [])
+            self.wait(state, "value CONTAINS %@", ["inputHeight=0\n"])
+            XCTAssertEqual(editor.frame.minY, restingY, accuracy: 2)
+            XCTAssertTrue(page.isHittable)
+            page.press(forDuration: 0.2)
+            XCTAssertEqual(page.value as? String, "\(cycle)")
+            self.capture(app, "window-\(backend)-cycle\(cycle)-dismissed")
+        }
+        self.wait(state, "value CONTAINS %@", ["persistedDraft=true"])
+        // Tap the production panel's send control; the host sends into real Postbox with no server.
+        let send = app.buttons["lifecycle.send"]
+        XCTAssertTrue(send.isHittable)
+        send.press(forDuration: 0.2)
+        self.wait(state, "value CONTAINS %@ AND value CONTAINS %@ AND value CONTAINS %@", ["queued=1", "completed=1", "persistedDraft=false"])
+        let scheduled = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "scheduled")).firstMatch
+        XCTAssertTrue(scheduled.waitForExistence(timeout: 5), "native scheduled-messages shortcut must be visible after accepted enqueue")
+        XCTAssertTrue(scheduled.isHittable)
+        self.capture(app, "window-\(backend)-scheduled-draft-cleared")
+        editor.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).press(forDuration: 0.2)
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        app.buttons["lifecycle.leave"].press(forDuration: 0.2)
+        let back = app.buttons["lifecycle.return"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        self.wait(keyboard, "exists == false", [])
+        self.capture(app, "window-\(backend)-destination")
+        back.press(forDuration: 0.2)
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        XCTAssertTrue(scheduled.isHittable)
+        self.wait(state, "value CONTAINS %@", ["persistedDraft=false"])
+        editor.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).press(forDuration: 0.2)
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        app.typeText("NewDraft")
+        self.wait(state, "value CONTAINS %@", ["text=NewDraft"])
+        XCTAssertLessThan(editor.frame.maxY, keyboard.frame.minY + 2)
+        self.capture(app, "window-\(backend)-returned-new-draft")
+    }
+
+    func testLegacyWindowKeyboardAndDelayedSend() { self.exercise(engine: false) }
+    func testEngineWindowKeyboardAndDelayedSend() { self.exercise(engine: true) }
+}

@@ -1,5 +1,7 @@
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 
+exports_files(["Tests/ChatSendCompletionTests.swift"], visibility = ["//Tests/ChatLifecycleHarness:__pkg__"])
+
 filegroup(
     name = "TelegramUIResources",
     srcs = glob([

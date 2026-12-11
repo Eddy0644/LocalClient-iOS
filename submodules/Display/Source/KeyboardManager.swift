@@ -52,16 +52,6 @@ class KeyboardManager {
         self.host = host
     }
     
-    func getCurrentKeyboardHeight() -> CGFloat {
-        guard let keyboardView = self.host.keyboardView else {
-            return 0.0
-        }
-        if !isViewVisibleInHierarchy(keyboardView) {
-            return 0.0
-        }
-        return keyboardView.bounds.height
-    }
-    
     func updateInteractiveInputOffset(_ offset: CGFloat, transition: ContainedViewLayoutTransition, completion: @escaping () -> Void) {
         guard let keyboardView = self.host.keyboardView else {
             return

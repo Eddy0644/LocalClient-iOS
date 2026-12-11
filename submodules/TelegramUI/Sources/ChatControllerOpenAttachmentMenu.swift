@@ -535,14 +535,14 @@ extension ChatControllerImpl {
                         }, updateMediaPickerContext: { [weak attachmentController] mediaPickerContext in
                             attachmentController?.mediaPickerContext = mediaPickerContext
                         }, completion: { [weak self] fromGallery, signals, silentPosting, scheduleTime, parameters, getAnimatedTransitionSource, completion in
-                            if !inputText.string.isEmpty {
-                                self?.clearInputText()
-                            }
                             if isEditingMessage {
+                                if !inputText.string.isEmpty {
+                                    self?.clearInputText()
+                                }
                                 self?.editMessageMediaWithLegacySignals(signals)
                                 completion()
                             } else {
-                                self?.enqueueMediaMessages(fromGallery: fromGallery, signals: signals, silentPosting: silentPosting, scheduleTime: scheduleTime, parameters: parameters, getAnimatedTransitionSource: getAnimatedTransitionSource, completion: completion)
+                                self?.enqueueMediaMessages(fromGallery: fromGallery, signals: signals, silentPosting: silentPosting, scheduleTime: scheduleTime, parameters: parameters, getAnimatedTransitionSource: getAnimatedTransitionSource, clearInputText: !inputText.string.isEmpty, completion: completion)
                             }
                         }, preparedCompletion: { [weak self] fromGallery, messages, count, silentPosting, scheduleTime, parameters, getAnimatedTransitionSource, completion in
                             if let self {
@@ -845,11 +845,12 @@ extension ChatControllerImpl {
                                             return attributes
                                         }
                                     }
+                                    let sendCompletion = strongSelf.takeSendCompletion()
                                     strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
                                         guard let strongSelf = self else {
                                             return
                                         }
-                                        strongSelf.sendMessages(strongSelf.transformEnqueueMessages(enqueueMessages, silentPosting: silent, scheduleTime: scheduleTime))
+                                        strongSelf.sendMessages(strongSelf.transformEnqueueMessages(enqueueMessages, silentPosting: silent, scheduleTime: scheduleTime), sendCompletion: sendCompletion)
                                     })
                                 } else if let peer = peers.first {
                                     let dataSignal: Signal<(EngineRawPeer?,  DeviceContactExtendedData?), NoError>
@@ -919,11 +920,12 @@ extension ChatControllerImpl {
                                                     }
                                                 }
                                                 enqueueMessages.append(.message(text: "", attributes: attributes, inlineStickers: [:], mediaReference: .standalone(media: media), threadId: strongSelf.chatLocation.threadId, replyToMessageId: replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: []))
+                                                let sendCompletion = strongSelf.takeSendCompletion()
                                                 strongSelf.presentPaidMessageAlertIfNeeded(count: Int32(enqueueMessages.count), completion: { [weak self] postpone in
                                                     guard let strongSelf = self else {
                                                         return
                                                     }
-                                                    strongSelf.sendMessages(strongSelf.transformEnqueueMessages(enqueueMessages, silentPosting: silent, scheduleTime: scheduleTime, postpone: postpone), postpone: postpone)
+                                                    strongSelf.sendMessages(strongSelf.transformEnqueueMessages(enqueueMessages, silentPosting: silent, scheduleTime: scheduleTime, postpone: postpone), postpone: postpone, sendCompletion: sendCompletion)
                                                 })
                                             } else {
                                                 let contactController = strongSelf.context.sharedContext.makeDeviceContactInfoController(context: ShareControllerAppAccountContext(context: strongSelf.context), environment: ShareControllerAppEnvironment(sharedContext: strongSelf.context.sharedContext), subject: .filter(peer: peerAndContactData.0.flatMap(EnginePeer.init), contactId: nil, contactData: contactData, completion: { peer, contactData in
@@ -949,11 +951,12 @@ extension ChatControllerImpl {
                                                             enqueueMessages.append(textEnqueueMessage)
                                                         }
                                                         enqueueMessages.append(.message(text: "", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: media), threadId: strongSelf.chatLocation.threadId, replyToMessageId: replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: []))
+                                                        let sendCompletion = strongSelf.takeSendCompletion()
                                                         strongSelf.presentPaidMessageAlertIfNeeded(count: Int32(enqueueMessages.count), completion: { [weak self] postpone in
                                                             guard let strongSelf = self else {
                                                                 return
                                                             }
-                                                            strongSelf.sendMessages(strongSelf.transformEnqueueMessages(enqueueMessages, silentPosting: silent, scheduleTime: scheduleTime, postpone: postpone), postpone: postpone)
+                                                            strongSelf.sendMessages(strongSelf.transformEnqueueMessages(enqueueMessages, silentPosting: silent, scheduleTime: scheduleTime, postpone: postpone), postpone: postpone, sendCompletion: sendCompletion)
                                                         })
                                                     }
                                                 }), completed: nil, cancelled: nil)
@@ -1514,11 +1517,12 @@ extension ChatControllerImpl {
                                             })
                                         }
                                     }, nil)
+                                    let sendCompletion = strongSelf.takeSendCompletion()
                                     strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
                                         guard let strongSelf = self else {
                                             return
                                         }
-                                        strongSelf.sendMessages(messages, postpone: postpone)
+                                        strongSelf.sendMessages(messages, postpone: postpone, sendCompletion: sendCompletion)
                                     })
                                 }
                             }
@@ -1985,11 +1989,12 @@ extension ChatControllerImpl {
                             enqueueMessages.append(message)
                         }
                     }
+                    let sendCompletion = strongSelf.takeSendCompletion()
                     strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
                         guard let strongSelf = self else {
                             return
                         }
-                        strongSelf.sendMessages(enqueueMessages, postpone: postpone)
+                        strongSelf.sendMessages(enqueueMessages, postpone: postpone, sendCompletion: sendCompletion)
                     })
                 } else if let peer = peers.first {
                     let dataSignal: Signal<(EngineRawPeer?,  DeviceContactExtendedData?), NoError>
@@ -2048,11 +2053,12 @@ extension ChatControllerImpl {
                                     }
                                 }, nil)
                                 let message = EnqueueMessage.message(text: "", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: media), threadId: strongSelf.chatLocation.threadId, replyToMessageId: replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+                                let sendCompletion = strongSelf.takeSendCompletion()
                                 strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
                                     guard let strongSelf = self else {
                                         return
                                     }
-                                    strongSelf.sendMessages([message], postpone: postpone)
+                                    strongSelf.sendMessages([message], postpone: postpone, sendCompletion: sendCompletion)
                                 })
                             } else {
                                 let contactController = strongSelf.context.sharedContext.makeDeviceContactInfoController(context: ShareControllerAppAccountContext(context: strongSelf.context), environment: ShareControllerAppEnvironment(sharedContext: strongSelf.context.sharedContext), subject: .filter(peer: peerAndContactData.0.flatMap(EnginePeer.init), contactId: nil, contactData: contactData, completion: { peer, contactData in
@@ -2073,11 +2079,12 @@ extension ChatControllerImpl {
                                             }
                                         }, nil)
                                         let message = EnqueueMessage.message(text: "", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: media), threadId: strongSelf.chatLocation.threadId, replyToMessageId: replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+                                        let sendCompletion = strongSelf.takeSendCompletion()
                                         strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
                                             guard let strongSelf = self else {
                                                 return
                                             }
-                                            strongSelf.sendMessages([message], postpone: postpone)
+                                            strongSelf.sendMessages([message], postpone: postpone, sendCompletion: sendCompletion)
                                         })
                                     }
                                 }), completed: nil, cancelled: nil)
@@ -2215,11 +2222,11 @@ extension ChatControllerImpl {
                         if let signals {
                             strongSelf.editMessageMediaWithLegacySignals(signals)
                         }
+                        if !inputText.string.isEmpty {
+                            strongSelf.clearInputText()
+                        }
                     } else {
-                        strongSelf.enqueueMediaMessages(signals: signals, silentPosting: silentPosting, scheduleTime: scheduleTime > 0 ? scheduleTime : nil, parameters: parameters)
-                    }
-                    if !inputText.string.isEmpty {
-                        strongSelf.clearInputText()
+                        strongSelf.enqueueMediaMessages(signals: signals, silentPosting: silentPosting, scheduleTime: scheduleTime > 0 ? scheduleTime : nil, parameters: parameters, clearInputText: !inputText.string.isEmpty)
                     }
                 }
             }, recognizedQRCode: { code in
@@ -2247,14 +2254,14 @@ extension ChatControllerImpl {
     }
 
     private func sendAttachmentPreparedMediaMessages(_ messages: Signal<[LegacyAssetPickerEnqueueMessage], Void>, count: Int32, silentPosting: Bool, scheduleTime: Int32?, parameters: ChatSendMessageActionSheetController.SendParameters?, fromGallery: Bool, getAnimatedTransitionSource: @escaping (String) -> UIView?, inputText: NSAttributedString, isEditingMessage: Bool, completion: @escaping () -> Void) {
-        if !inputText.string.isEmpty {
-            self.clearInputText()
-        }
         if isEditingMessage {
+            if !inputText.string.isEmpty {
+                self.clearInputText()
+            }
             self.editMessageMediaWithPreparedMessages(messages)
             completion()
         } else {
-            self.enqueuePreparedMediaMessages(messages, count: count, silentPosting: silentPosting, scheduleTime: scheduleTime, replyToSubject: nil, parameters: parameters, fromGallery: fromGallery, getAnimatedTransitionSource: getAnimatedTransitionSource, completion: completion)
+            self.enqueuePreparedMediaMessages(messages, count: count, silentPosting: silentPosting, scheduleTime: scheduleTime, replyToSubject: nil, parameters: parameters, fromGallery: fromGallery, getAnimatedTransitionSource: getAnimatedTransitionSource, clearInputText: !inputText.string.isEmpty, completion: completion)
         }
     }
 

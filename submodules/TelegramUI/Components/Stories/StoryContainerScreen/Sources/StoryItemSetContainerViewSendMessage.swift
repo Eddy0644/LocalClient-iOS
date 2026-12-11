@@ -2706,7 +2706,8 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
             guard let self, let view, let component = view.component else {
                 return
             }
-            if component.context.engine.messages.enqueueOutgoingMessageWithChatContextResult(
+            let attachmentController = self.attachmentController
+            let _ = (component.context.engine.messages.enqueueOutgoingMessageWithChatContextResult(
                 to: peer.id,
                 threadId: nil,
                 botId: results.botId,
@@ -2718,12 +2719,12 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
                 scheduleTime: scheduleTime,
                 sendPaidMessageStars: component.slice.additionalPeerData.sendPaidMessageStars,
                 postpone: false
-            ) {
-            }
-
-            if let attachmentController = self.attachmentController {
-                attachmentController.dismiss(animated: true)
-            }
+            )
+            |> deliverOnMainQueue).startStandalone(next: { [weak attachmentController] messageIds in
+                if messageIds.contains(where: { $0 != nil }) {
+                    attachmentController?.dismiss(animated: true)
+                }
+            })
         }
 
         sendMessage(scheduleTime)

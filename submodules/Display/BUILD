@@ -36,6 +36,7 @@ swift_library(
         "Tests/CollectionIndexAccessibilityTests.swift",
         "Tests/TextLinkAccessibilityTests.swift",
         "Tests/WindowTouchReleaseStateTests.swift",
+        "Tests/WindowKeyboardLayoutTests.swift",
     ]),
     deps = [
         ":Display",
@@ -118,7 +119,7 @@ ios_application(
     name = "DisplayAccessibilityTestHost",
     testonly = True,
     bundle_id = "org.telegram.DisplayAccessibilityTestHost",
-    families = ["iphone"],
+    families = ["iphone", "ipad"],
     minimum_os_version = "15.0",
     infoplists = [":DisplayAccessibilityTestHostInfoPlist"],
     deps = [
@@ -153,4 +154,44 @@ ios_unit_test(
     visibility = [
         "//visibility:public",
     ],
+)
+
+# Window1's notification -> native window layout -> controller consumer, on both device classes.
+swift_library(
+    name = "WindowKeyboardLayoutTestsLib",
+    testonly = True,
+    srcs = ["Tests/WindowKeyboardLayoutTests.swift"],
+    deps = [
+        ":Display",
+    ],
+)
+
+ios_test_runner(
+    name = "WindowKeyboardLayoutTestRunner",
+    device_type = "iPhone 17",
+    os_version = "27.0",
+)
+
+ios_test_runner(
+    name = "WindowKeyboardLayoutIPadTestRunner",
+    device_type = "iPad Air 11-inch (M3)",
+    os_version = "27.0",
+)
+
+ios_unit_test(
+    name = "WindowKeyboardLayoutTests",
+    minimum_os_version = "15.0",
+    runner = ":WindowKeyboardLayoutTestRunner",
+    test_host = ":DisplayAccessibilityTestHost",
+    deps = [":WindowKeyboardLayoutTestsLib"],
+    visibility = ["//visibility:public"],
+)
+
+ios_unit_test(
+    name = "WindowKeyboardLayoutIPadTests",
+    minimum_os_version = "15.0",
+    runner = ":WindowKeyboardLayoutIPadTestRunner",
+    test_host = ":DisplayAccessibilityTestHost",
+    deps = [":WindowKeyboardLayoutTestsLib"],
+    visibility = ["//visibility:public"],
 )

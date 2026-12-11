@@ -212,14 +212,17 @@ extension ChatControllerImpl {
                                 guard let self else {
                                     return
                                 }
-                                self.videoRecorder.set(.single(nil))
+                                if self.videoRecorderValue === videoController {
+                                    self.videoRecorder.set(.single(nil))
+                                }
                             })
-                        } else {
-                            self.videoRecorder.set(.single(nil))
                         }
                         
                         self.chatDisplayNode.setupSendActionOnViewUpdate({ [weak self] in
                             if let self {
+                                if !usedCorrelationId, self.videoRecorderValue === videoController {
+                                    self.videoRecorder.set(.single(nil))
+                                }
                                 self.chatDisplayNode.collapseInput()
                                 
                                 self.updateChatPresentationInterfaceState(animated: true, interactive: false, {
@@ -372,14 +375,17 @@ extension ChatControllerImpl {
                                     guard let strongSelf = self else {
                                         return
                                     }
-                                    strongSelf.audioRecorder.set(.single(nil))
+                                    if strongSelf.audioRecorderValue === audioRecorderValue {
+                                        strongSelf.audioRecorder.set(.single(nil))
+                                    }
                                 })
-                            } else {
-                                strongSelf.audioRecorder.set(.single(nil))
                             }
                             
                             strongSelf.chatDisplayNode.setupSendActionOnViewUpdate({
                                 if let strongSelf = self {
+                                    if !usedCorrelationId, strongSelf.audioRecorderValue === audioRecorderValue {
+                                        strongSelf.audioRecorder.set(.single(nil))
+                                    }
                                     strongSelf.chatDisplayNode.collapseInput()
                                     
                                     strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
@@ -750,18 +756,7 @@ extension ChatControllerImpl {
             let effectiveSilentPosting = silentPosting ?? self.presentationInterfaceState.interfaceState.silentPosting
             let transformedMessages = self.transformEnqueueMessages(messages, silentPosting: effectiveSilentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone)
             
-            guard let peerId = self.chatLocation.peerId else {
-                return
-            }
-            
-            let _ = (enqueueMessages(account: self.context.account, peerId: peerId, messages: transformedMessages)
-            |> deliverOnMainQueue).startStandalone(next: { [weak self] _ in
-                if let strongSelf = self, strongSelf.presentationInterfaceState.subject != .scheduledMessages {
-                    strongSelf.chatDisplayNode.historyNode.scrollToEndOfHistory()
-                }
-            })
-            
-            donateSendMessageIntent(account: self.context.account, sharedContext: self.context.sharedContext, intentContext: .chat, peerIds: [peerId])
+            self.sendMessages(transformedMessages, media: true, postpone: postpone, commit: true)
         case .video:
             guard let videoRecorderValue = self.videoRecorderValue else {
                 return

@@ -1354,33 +1354,38 @@ public final class ChatMessageTransitionNodeImpl: ASDisplayNode, ChatMessageTran
             }
             
             for (correlationId, itemNode) in itemNodeAndCorrelationIds {
-                if let (currentSource, initiated) = strongSelf.currentPendingItems[correlationId] {
+                if let (currentSource, initiated) = strongSelf.currentPendingItems.removeValue(forKey: correlationId) {
                     strongSelf.beginAnimation(itemNode: itemNode, source: currentSource)
                     initiated()
                 }
             }
-            
-            if itemNodeAndCorrelationIds.count == strongSelf.currentPendingItems.count {
-                strongSelf.currentPendingItems = [:]
-            }
+            strongSelf.listNode.setCurrentSendAnimationCorrelationIds(strongSelf.currentPendingItems.isEmpty ? nil : Set(strongSelf.currentPendingItems.keys))
         }
     }
 
     func add(correlationId: Int64, source: Source, initiated: @escaping () -> Void) {
-        self.currentPendingItems = [correlationId: (source, initiated)]
-        self.listNode.setCurrentSendAnimationCorrelationIds(Set([correlationId]))
+        self.currentPendingItems[correlationId] = (source, initiated)
+        self.listNode.setCurrentSendAnimationCorrelationIds(self.currentPendingItems.isEmpty ? nil : Set(self.currentPendingItems.keys))
     }
     
     func add(grouped: [(correlationId: Int64, source: Source, initiated: () -> Void)]) {
-        var currentPendingItems: [Int64: (Source, () -> Void)] = [:]
-        var correlationIds = Set<Int64>()
         for (correlationId, source, initiated) in grouped {
-            currentPendingItems[correlationId] = (source, initiated)
-            correlationIds.insert(correlationId)
+            self.currentPendingItems[correlationId] = (source, initiated)
         }
-        
-        self.currentPendingItems = currentPendingItems
-        self.listNode.setCurrentSendAnimationCorrelationIds(correlationIds)
+        self.listNode.setCurrentSendAnimationCorrelationIds(self.currentPendingItems.isEmpty ? nil : Set(self.currentPendingItems.keys))
+    }
+
+    func removePending(correlationIds: Set<Int64>, complete: Bool) {
+        var completions: [() -> Void] = []
+        for correlationId in correlationIds {
+            if let (_, initiated) = self.currentPendingItems.removeValue(forKey: correlationId), complete {
+                completions.append(initiated)
+            }
+        }
+        self.listNode.setCurrentSendAnimationCorrelationIds(self.currentPendingItems.isEmpty ? nil : Set(self.currentPendingItems.keys))
+        for completion in completions {
+            completion()
+        }
     }
     
     public func add(decorationView: UIView, itemNode: ChatMessageItemNodeProtocol, aboveEverything: Bool) -> DecorationItemNode {

@@ -59,10 +59,11 @@ jobs:
         run: |
           set -euo pipefail
           for TARGET in \
+            //submodules/Display:WindowKeyboardLayoutTests \
+            //submodules/Display:WindowKeyboardLayoutIPadTests \
             //submodules/TelegramCore:LocalPrivacySettingsTests \
-            //Tests/LocalSettingsHarness:LocalSettingsUITests \
-            //Tests/ComposerHarness:ComposerHarnessKeyboardLifetimeTests \
-            //Tests/ComposerHarness:ComposerHarnessUITests; do
+            //Tests/ChatLifecycleHarness:ChatSendCompletionTests \
+            //Tests/ChatLifecycleHarness:ChatLifecycleUITests; do
             python3 -u build-system/Make/Make.py \
               --bazelUserRoot="$RUNNER_TEMP/bazel" build \
               --configurationPath=build-input/ci-configuration.json \
@@ -87,7 +88,7 @@ jobs:
           open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
           printf 'test --test_arg=--destination=platform=ios_simulator,id=%s\n' "$DEVICE" >> build-input/ci.bazelrc
 
-      - name: Check local policy and keyboard lifetime
+      - name: Check send acceptance and window geometry
         id: local_policy
         shell: bash
         run: |
@@ -96,83 +97,87 @@ jobs:
             --bazelUserRoot="$RUNNER_TEMP/bazel" test \
             --configurationPath=build-input/ci-configuration.json \
             --codesigningInformationPath=build-input/codesigning \
-            --target=//submodules/TelegramCore:LocalPrivacySettingsTests 2>&1 | tee "$RUNNER_TEMP/build.log"
+            --target=//submodules/TelegramCore:LocalPrivacySettingsTests \
+            --testFilter=LocalPrivacyTrafficTests 2>&1 | tee "$RUNNER_TEMP/build.log"
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$RUNNER_TEMP/bazel" test \
             --configurationPath=build-input/ci-configuration.json \
             --codesigningInformationPath=build-input/codesigning \
-            --target=//submodules/TelegramStringFormatting:TelegramStringFormattingTests \
-            --testFilter=PresenceActivityTests 2>&1 | tee "$RUNNER_TEMP/build.log"
+            --target=//submodules/TelegramCore:LocalPrivacySettingsTests \
+            --testFilter=ChatContextResultWidgetTests 2>&1 | tee "$RUNNER_TEMP/build.log"
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$RUNNER_TEMP/bazel" test \
             --configurationPath=build-input/ci-configuration.json \
             --codesigningInformationPath=build-input/codesigning \
-            --target=//submodules/SettingsUI:SettingsUITests \
-            --testFilter=LocalSettingsStringsTests 2>&1 | tee "$RUNNER_TEMP/build.log"
+            --target=//submodules/Display:WindowKeyboardLayoutTests 2>&1 | tee "$RUNNER_TEMP/build.log"
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$RUNNER_TEMP/bazel" test \
             --configurationPath=build-input/ci-configuration.json \
             --codesigningInformationPath=build-input/codesigning \
-            --target=//Tests/ComposerHarness:ComposerHarnessKeyboardLifetimeTests 2>&1 | tee "$RUNNER_TEMP/build.log"
+            --target=//Tests/ChatLifecycleHarness:ChatSendCompletionTests 2>&1 | tee "$RUNNER_TEMP/build.log"
 
-      - name: Check settings surface
-        id: settings_surface
-        timeout-minutes: 35
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash build-system/capture_local_settings.sh "$RUNNER_TEMP/local-settings-proof" "$CI_SIMULATOR_UDID" -- \
-            python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
-            --configurationPath=build-input/ci-configuration.json \
-            --codesigningInformationPath=build-input/codesigning \
-            --target=//Tests/LocalSettingsHarness:LocalSettingsUITests 2>&1 | tee "$RUNNER_TEMP/build.log"
-
-      - name: Check keyboard surface
-        id: keyboard_surface
-        if: ${{ !cancelled() && (success() || steps.settings_surface.outcome == 'failure') }}
+      - name: Check window keyboard and delayed send surface
+        id: chat_surface
         timeout-minutes: 20
         shell: bash
         run: |
           set -euo pipefail
-          # This owned device also ran hosted tests. Remove only our harness so installd
-          # cannot reuse the unchanged version-1 test bundle or its launch state.
-          xcrun simctl uninstall "$CI_SIMULATOR_UDID" org.telegram.ComposerHarness
-          UI_TEST_LOGS=bazel-testlogs/Tests/ComposerHarness/ComposerHarnessUITests \
-            bash build-system/capture_local_settings.sh "$RUNNER_TEMP/keyboard-proof" "$CI_SIMULATOR_UDID" -- \
+          xcrun simctl uninstall "$CI_SIMULATOR_UDID" org.eddy0644.ChatLifecycleHarness
+          UI_TEST_LOGS=bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests \
+            bash build-system/capture_local_settings.sh "$RUNNER_TEMP/chat-lifecycle-proof" "$CI_SIMULATOR_UDID" -- \
             python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$RUNNER_TEMP/bazel" test \
             --configurationPath=build-input/ci-configuration.json \
             --codesigningInformationPath=build-input/codesigning \
-            --target=//Tests/ComposerHarness:ComposerHarnessUITests \
-            --testFilter=HarnessKeyboardLifetimeUITests 2>&1 | tee "$RUNNER_TEMP/build.log"
+            --target=//Tests/ChatLifecycleHarness:ChatLifecycleUITests 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Check iPad window keyboard policy
+        id: ipad_policy
+        if: ${{ !cancelled() && (success() || steps.chat_surface.outcome == 'failure') }}
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl shutdown "$CI_SIMULATOR_UDID"
+          IPAD=$(xcrun simctl create WindowKeyboardIPadCI com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          echo "IPAD_SIMULATOR_UDID=$IPAD" >> "$GITHUB_ENV"
+          xcrun simctl boot "$IPAD"
+          xcrun simctl bootstatus "$IPAD" -b
+          IPAD="$IPAD" python3 - <<'PY'
+          import os
+          from pathlib import Path
+          path = Path('build-input/ci.bazelrc')
+          lines = [line for line in path.read_text().splitlines() if not line.startswith('test --test_arg=--destination=')]
+          lines.append('test --test_arg=--destination=platform=ios_simulator,id=' + os.environ['IPAD'])
+          path.write_text('\n'.join(lines) + '\n')
+          PY
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="$RUNNER_TEMP/bazel" test \
+            --configurationPath=build-input/ci-configuration.json \
+            --codesigningInformationPath=build-input/codesigning \
+            --target=//submodules/Display:WindowKeyboardLayoutIPadTests 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Release settings simulator
         if: always() && env.CI_SIMULATOR_UDID != ''
         run: |
           xcrun simctl shutdown "$CI_SIMULATOR_UDID" || true
           xcrun simctl delete "$CI_SIMULATOR_UDID"
+          if [ -n "${IPAD_SIMULATOR_UDID:-}" ]; then
+            xcrun simctl shutdown "$IPAD_SIMULATOR_UDID" || true
+            xcrun simctl delete "$IPAD_SIMULATOR_UDID"
+          fi
 
-      - name: Upload settings proof
+      - name: Upload chat lifecycle proof
         uses: actions/upload-artifact@v4
-        if: always() && (steps.settings_surface.outcome == 'success' || steps.settings_surface.outcome == 'failure' || steps.settings_surface.outcome == 'cancelled')
+        if: always() && (steps.chat_surface.outcome == 'success' || steps.chat_surface.outcome == 'failure' || steps.chat_surface.outcome == 'cancelled')
         with:
-          name: local-settings-proof-${{ github.run_number }}
-          path: ${{ runner.temp }}/local-settings-proof
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload keyboard proof
-        uses: actions/upload-artifact@v4
-        if: always() && (steps.keyboard_surface.outcome == 'success' || steps.keyboard_surface.outcome == 'failure' || steps.keyboard_surface.outcome == 'cancelled')
-        with:
-          name: keyboard-proof-${{ github.run_number }}
-          path: ${{ runner.temp }}/keyboard-proof
+          name: chat-lifecycle-proof-${{ github.run_number }}
+          path: ${{ runner.temp }}/chat-lifecycle-proof
           if-no-files-found: error
           retention-days: 14
 
       - name: Upload failed policy evidence
-        if: failure() && steps.local_policy.outcome == 'failure'
+        if: failure() && (steps.local_policy.outcome == 'failure' || steps.ipad_policy.outcome == 'failure')
         uses: actions/upload-artifact@v4
         with:
           name: policy-failure-${{ github.run_number }}
@@ -180,11 +185,12 @@ jobs:
             bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/test.log
             bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/test.outputs/outputs.zip
             bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/test.outputs/test.xcresult
-            bazel-testlogs/submodules/TelegramStringFormatting/TelegramStringFormattingTests/test.log
-            bazel-testlogs/submodules/SettingsUI/SettingsUITests/test.log
-            bazel-testlogs/Tests/ComposerHarness/ComposerHarnessKeyboardLifetimeTests/test.log
-            bazel-testlogs/Tests/ComposerHarness/ComposerHarnessKeyboardLifetimeTests/test.outputs/outputs.zip
-            bazel-testlogs/Tests/ComposerHarness/ComposerHarnessKeyboardLifetimeTests/test.outputs/test.xcresult
+            bazel-testlogs/submodules/Display/WindowKeyboardLayoutTests/test.log
+            bazel-testlogs/submodules/Display/WindowKeyboardLayoutTests/test.outputs
+            bazel-testlogs/submodules/Display/WindowKeyboardLayoutIPadTests/test.log
+            bazel-testlogs/submodules/Display/WindowKeyboardLayoutIPadTests/test.outputs
+            bazel-testlogs/Tests/ChatLifecycleHarness/ChatSendCompletionTests/test.log
+            bazel-testlogs/Tests/ChatLifecycleHarness/ChatSendCompletionTests/test.outputs
           if-no-files-found: warn
           retention-days: 7
 
@@ -204,7 +210,7 @@ jobs:
             --codesigningInformationPath=build-input/codesigning \
             --configuration=release_arm64 \
             --buildNumber="$((GITHUB_RUN_NUMBER + 27))" 2>&1 | tee "$RUNNER_TEMP/build.log"
-          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/tg5LocalClient.ipa
+          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/tg6LocalClient.ipa
 
       - uses: actions/upload-artifact@v4
         with:

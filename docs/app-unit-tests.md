@@ -78,6 +78,30 @@ The harness's BUILD selects an empty environment in that mode; local runs retain
 motion and the formerly obscured page action, not just final screenshots. This host uses production panels/editors
 but not ChatControllerNode's complete layout driver, so it does not establish real-chat inset or iOS 15 device behavior.
 
+`//submodules/Display:WindowKeyboardLayoutTests` and `:WindowKeyboardLayoutIPadTests` instead drive the actual
+`nativeWindowHostView → Window1 → containerLayoutUpdated` path. Nil-object notifications exercise the iOS 15
+notification shape, including a 375×812 viewport, stale or missing private keyboard surfaces, show/hide, moving
+windows, floating keyboards, hardware/accessory policy and interactive cancellation. A private keyboard view's
+start frame must never replace UIKit's notified end frame, and an input-mode timer must not resurrect a hidden inset.
+These deterministic cases do not claim an iOS 15 runtime or a physical iPhone 12 mini.
+
+`//Tests/ChatLifecycleHarness:ChatSendCompletionTests` exercises the production per-send acceptance/history
+coordinator and preservation of newer input. Scheduled enqueue on an ordinary chat completes locally without waiting
+for a normal-history insertion; ordinary sends still wait for their own correlated insertion. Completion runs once,
+regardless of event order, and cannot clear a subsequently edited or identically retyped draft. Core traffic tests
+cover real local enqueue and accepted inline-result IDs. No test turns local acceptance into a server acknowledgement.
+
+`//Tests/ChatLifecycleHarness:ChatLifecycleUITests` uses the production native window and navigation containers,
+real composer/editor, real offline Account/Postbox, enqueue, shared send coordinator and draft persistence codec.
+Unlike the earlier composer host it has no keyboard-notification observer or independently assigned keyboard height.
+Before capture, the expected frames are: composer rises above the software keyboard, returns on dismissal, and the
+formerly covered page button accepts a touch; three cycles and a navigation round trip must leave no persistent
+occlusion/inset. Sending queues a ScheduledLocal message without a server, clears the accepted draft and exposes the
+native scheduled-message accessory. A new draft after returning remains intact. Review frame-labelled recordings
+in `chat-lifecycle-proof-<run>` for timing, separation and clipping, not only these settled assertions. The small
+screen consumes production container layouts and shared completion, but is not the full authenticated ChatControllerNode
+or actual photo/voice picker; caller integration remains covered by source paths and focused regressions.
+
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 
 `//submodules/Postbox:PostboxTests` covers `SqliteValueBox` and individual Postbox tables directly against an in-memory

@@ -396,11 +396,9 @@ public class Window1 {
     private let keyboardManager: KeyboardManager?
     private let keyboardViewManager: KeyboardViewManager?
     private var statusBarChangeObserver: AnyObject?
-    private var keyboardRotationChangeObserver: AnyObject?
     private var keyboardFrameChangeObserver: AnyObject?
-    private var keyboardWillHideObserver: AnyObject?
-    private var keyboardTypeChangeObserver: AnyObject?
     private var voiceOverStatusObserver: AnyObject?
+    private var keyboardFrame: (frame: CGRect, screen: UIScreen)?
     
     private var windowLayout: WindowLayout
     private var updatingLayout: UpdatingLayout?
@@ -482,8 +480,6 @@ public class Window1 {
     private let keyboardGestureRecognizerDelegate = WindowKeyboardGestureRecognizerDelegate()
     private var keyboardGestureBeginLocation: CGPoint?
     private var keyboardGestureAccessoryHeight: CGFloat?
-    
-    private var keyboardTypeChangeTimer: SwiftSignalKit.Timer?
     
     private var isInteractionBlocked = false
     
@@ -586,6 +582,7 @@ public class Window1 {
             // change arrives with a layout pass. `updateSystemInsets` returns before touching the
             // layout when nothing changed, so this converges.
             self?.updateSystemInsets()
+            self?.updateKeyboardHeight(transition: .immediate)
             self?.layoutSubviews(force: false)
         }
         
@@ -640,157 +637,14 @@ public class Window1 {
             }
         })*/
         
-        self.keyboardRotationChangeObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name("UITextEffectsWindowDidRotateNotification"), object: nil, queue: nil, using: { [weak self] notification in
-            if let strongSelf = self {
-                if !strongSelf.hostView.isUpdatingOrientationLayout {
-                    return
-                }
-                var keyboardHeight = max(0.0, strongSelf.keyboardManager?.getCurrentKeyboardHeight() ?? 0.0)
-                if strongSelf.deviceMetrics.type == .tablet, abs(strongSelf.windowLayout.size.height - UIScreen.main.bounds.height) > 41.0 {
-                    keyboardHeight = max(0.0, keyboardHeight - 24.0)
-                }
-                
-                //print("rotation keyboardHeight: \(keyboardHeight)")
-                
-                var duration: Double = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.0
-                if duration > Double.ulpOfOne {
-                    duration = 0.5
-                }
-                let curve: UInt = (notification.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.uintValue ?? 7
-                
-                let transitionCurve: ContainedViewLayoutTransitionCurve
-                if curve == 7 {
-                    transitionCurve = .spring
-                } else {
-                    transitionCurve = .easeInOut
-                }
-                
-                strongSelf.updateLayout { $0.update(inputHeight: keyboardHeight.isLessThanOrEqualTo(0.0) ? nil : keyboardHeight, transition: .animated(duration: duration, curve: transitionCurve), overrideTransition: false) }
-            }
-        })
-        
-        #if DEBUG && false
-        let testView = UIView()
-        testView.backgroundColor = .blue
-        testView.layer.zPosition = 1000.0
-        self.hostView.containerView.addSubview(testView)
-        #endif
         self.keyboardFrameChangeObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: nil, using: { [weak self] notification in
-            if let strongSelf = self {
-                var isTablet = false
-                if case .regular = strongSelf.windowLayout.metrics.widthClass {
-                    isTablet = true
-                }
-                
-                var keyboardFrame: CGRect = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? CGRect()
-                if isTablet && keyboardFrame.isEmpty {
-                    return
-                }
-                
-                #if DEBUG && false
-                testView.frame = keyboardFrame.insetBy(dx: -2.0, dy: -2.0)
-                #endif
-                                
-                if #available(iOSApplicationExtension 14.2, iOS 14.2, *), UIAccessibility.prefersCrossFadeTransitions {
-                } else if let keyboardView = strongSelf.statusBarHost?.keyboardView {
-                    if keyboardFrame.width.isEqual(to: keyboardView.bounds.width) && keyboardFrame.height.isEqual(to: keyboardView.bounds.height) && keyboardFrame.minX.isEqual(to: keyboardView.frame.minX) {
-                        keyboardFrame.origin.y = keyboardView.frame.minY
-                    }
-                }
-                
-                var minKeyboardY: CGFloat?
-                if #available(iOSApplicationExtension 16.1, iOS 16.1, *), let screen = notification.object as? UIScreen, let keyboardFrameEnd = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
-                    let fromCoordinateSpace = screen.coordinateSpace
-                    let toCoordinateSpace: UICoordinateSpace = strongSelf.hostView.eventView
-
-                    let convertedKeyboardFrameEnd = fromCoordinateSpace.convert(keyboardFrameEnd, to: toCoordinateSpace)
-                    minKeyboardY = convertedKeyboardFrameEnd.minY
-                }
-
-                var windowedHeightDifference: CGFloat = 0.0
-                
-                let screenHeight: CGFloat
-                var isWindowed = false
-                if keyboardFrame.width.isEqual(to: UIScreen.main.bounds.width) {
-                    let screenSize = UIScreen.main.bounds.size
-                    var portraitScreenSize = UIScreen.main.bounds.size
-                    if portraitScreenSize.width > portraitScreenSize.height {
-                        portraitScreenSize = CGSize(width: portraitScreenSize.height, height: portraitScreenSize.width)
-                    }
-                    var portraitLayoutSize = strongSelf.windowLayout.size
-                    if portraitLayoutSize.width > portraitLayoutSize.height {
-                        portraitLayoutSize = CGSize(width: portraitLayoutSize.height, height: portraitLayoutSize.width)
-                    }
-                    
-                    if strongSelf.windowLayout.size.height != screenSize.height {
-                        let heightDelta = screenSize.height - strongSelf.windowLayout.size.height
-                        //if heightDelta > 0.0 && heightDelta < 200.0 {
-                            isWindowed = true
-                            windowedHeightDifference = heightDelta / 2.0
-                        //}
-                    }
-                    
-                    if #available(iOSApplicationExtension 13.0, iOS 13.0, *) {
-                        if isWindowed, let _ = minKeyboardY {
-                            screenHeight = strongSelf.windowLayout.size.height
-                        } else {
-                            screenHeight = UIScreen.main.bounds.height
-                        }
-                    } else {
-                        screenHeight = strongSelf.windowLayout.size.height
-                    }
-                } else {
-                    if let _ = minKeyboardY {
-                        screenHeight = strongSelf.windowLayout.size.height
-                    } else {
-                        if keyboardFrame.minX > 0.0 {
-                            screenHeight = UIScreen.main.bounds.height
-                        } else {
-                            screenHeight = UIScreen.main.bounds.width
-                        }
-                    }
-                }
-                
-                var keyboardHeight: CGFloat
-                if keyboardFrame.isEmpty || keyboardFrame.maxY < screenHeight {
-                    if isWindowed || (isTablet && screenHeight - keyboardFrame.maxY < 5.0) {
-                        if let minKeyboardY {
-                            keyboardFrame.origin.y = minKeyboardY
-                        }
-                        keyboardHeight = max(0.0, screenHeight - keyboardFrame.minY)
-                        if isWindowed && !keyboardHeight.isZero, minKeyboardY == nil {
-                            keyboardHeight = max(0.0, keyboardHeight - windowedHeightDifference)
-                        }
-                    } else {
-                        keyboardHeight = 0.0
-                    }
-                } else {
-                    if let minKeyboardY {
-                        keyboardFrame.origin.y = minKeyboardY
-                    }
-                    keyboardHeight = max(0.0, screenHeight - keyboardFrame.minY)
-                    if isWindowed && !keyboardHeight.isZero, minKeyboardY == nil {
-                        keyboardHeight = max(0.0, keyboardHeight - windowedHeightDifference)
-                    }
-                }
-                
-                // A keyboard whose end frame lies at or below the bottom of its screen is hidden. On a rotation UIKit
-                // posts the hidden keyboard's frame in the new orientation before this window's layout has its new
-                // size, and measuring it against the stale height reported a keyboard that is not there (iPhone Duo
-                // folded, portrait to landscape: 678 - 466 = 212pt of bottom inset on every screen). That frame is
-                // often zero-height (`{{0, 466}, {678, 0}}`, logged on the simulator), so an empty frame counts too;
-                // an all-zero frame has minY 0 and is not caught here.
-                if #available(iOSApplicationExtension 16.1, iOS 16.1, *), let screen = notification.object as? UIScreen, let keyboardFrameEnd = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, keyboardFrameEnd.minY >= screen.bounds.height - 1.0 {
-                    keyboardHeight = 0.0
-                }
-                
-                if let keyboardFrameEnd = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
-                    let firstResponder = getFirstResponderAndAccessoryHeight(strongSelf.hostView.eventView).0
-                    let responderHasInputViews = firstResponder?.inputView != nil || firstResponder?.inputAccessoryView != nil
-                    if isHardwareKeyboardBar(keyboardFrame: keyboardFrameEnd, deviceType: strongSelf.deviceMetrics.type, responderHasInputViews: responderHasInputViews) {
-                        keyboardHeight = 0.0
-                    }
-                }
+            if let strongSelf = self, let keyboardFrame = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue {
+                // The notification owns the END frame. The private keyboard view can still be at its starting
+                // position here, on both show and hide. iOS 15 has no UIScreen notification object, but its frame
+                // uses the same screen coordinates: convert from the host window's screen on that path too.
+                let window = (strongSelf.hostView.eventView as? UIWindow) ?? strongSelf.hostView.eventView.window
+                let screen = (notification.object as? UIScreen) ?? window?.screen ?? UIScreen.main
+                strongSelf.keyboardFrame = (keyboardFrame, screen)
                 
                 var duration: Double = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.0
                 if duration > Double.ulpOfOne {
@@ -808,55 +662,9 @@ public class Window1 {
                     transitionCurve = .easeInOut
                 }
                 
-                var transition: ContainedViewLayoutTransition = .animated(duration: duration, curve: transitionCurve)
-                
-                
-                if strongSelf.shouldNotAnimateLikelyKeyboardAutocorrectionSwitch, let inputHeight = strongSelf.windowLayout.inputHeight {
-                    if abs(inputHeight - keyboardHeight) <= 44.1 {
-                        transition = .immediate
-                    }
-                }
-                
-                strongSelf.updateLayout { $0.update(inputHeight: keyboardHeight.isLessThanOrEqualTo(0.0) ? nil : keyboardHeight, transition: transition, overrideTransition: false) }
+                strongSelf.updateKeyboardHeight(transition: .animated(duration: duration, curve: transitionCurve))
             }
         })
-        self.keyboardWillHideObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: nil, using: { [weak self] notification in
-            guard let self else {
-                return
-            }
-            let _ = self
-        })
-        
-        if #available(iOSApplicationExtension 11.0, iOS 11.0, *) {
-            self.keyboardTypeChangeObserver = NotificationCenter.default.addObserver(forName: UITextInputMode.currentInputModeDidChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] notification in
-                if let strongSelf = self, let initialInputHeight = strongSelf.windowLayout.inputHeight, let firstResponder = getFirstResponderAndAccessoryHeight(strongSelf.hostView.eventView).0 {
-                    if firstResponder.textInputMode?.primaryLanguage != nil {
-                        return
-                    }
-                    
-                    strongSelf.keyboardTypeChangeTimer?.invalidate()
-                    let timer = SwiftSignalKit.Timer(timeout: 0.1, repeat: false, completion: {
-                        if let strongSelf = self, let firstResponder = getFirstResponderAndAccessoryHeight(strongSelf.hostView.eventView).0 {
-                            if firstResponder.textInputMode?.primaryLanguage != nil {
-                                return
-                            }
-                            
-                            if let keyboardManager = strongSelf.keyboardManager {
-                                var updatedKeyboardHeight = keyboardManager.getCurrentKeyboardHeight()
-                                if strongSelf.deviceMetrics.type == .tablet, abs(strongSelf.windowLayout.size.height - UIScreen.main.bounds.height) > 41.0 {
-                                    updatedKeyboardHeight = max(0.0, updatedKeyboardHeight - 24.0)
-                                }
-                                if !updatedKeyboardHeight.isEqual(to: initialInputHeight) {
-                                    strongSelf.updateLayout({ $0.update(inputHeight: updatedKeyboardHeight, transition: .immediate, overrideTransition: false) })
-                                }
-                            }
-                        }
-                    }, queue: Queue.mainQueue())
-                    strongSelf.keyboardTypeChangeTimer = timer
-                    timer.start()
-                }
-            })
-        }
         
         if #available(iOSApplicationExtension 11.0, iOS 11.0, *) {
             self.voiceOverStatusObserver = NotificationCenter.default.addObserver(forName: UIAccessibility.voiceOverStatusDidChangeNotification, object: nil, queue: OperationQueue.main, using: { [weak self] _ in
@@ -894,21 +702,54 @@ public class Window1 {
         if let statusBarChangeObserver = self.statusBarChangeObserver {
             NotificationCenter.default.removeObserver(statusBarChangeObserver)
         }
-        if let keyboardRotationChangeObserver = self.keyboardRotationChangeObserver {
-            NotificationCenter.default.removeObserver(keyboardRotationChangeObserver)
-        }
         if let keyboardFrameChangeObserver = self.keyboardFrameChangeObserver {
             NotificationCenter.default.removeObserver(keyboardFrameChangeObserver)
-        }
-        if let keyboardWillHideObserver = self.keyboardWillHideObserver {
-            NotificationCenter.default.removeObserver(keyboardWillHideObserver)
-        }
-        if let keyboardTypeChangeObserver = self.keyboardTypeChangeObserver {
-            NotificationCenter.default.removeObserver(keyboardTypeChangeObserver)
         }
         if let voiceOverStatusObserver = self.voiceOverStatusObserver {
             NotificationCenter.default.removeObserver(voiceOverStatusObserver)
         }
+    }
+
+    private func updateKeyboardHeight(transition: ContainedViewLayoutTransition) {
+        guard let (keyboardFrame, screen) = self.keyboardFrame else {
+            return
+        }
+        let eventView = self.hostView.eventView
+        let bounds = eventView.bounds
+        let convertedFrame = screen.coordinateSpace.convert(keyboardFrame, to: eventView)
+        let bottomTolerance: CGFloat = self.deviceMetrics.type == .tablet ? 5.0 : 0.0
+        var keyboardHeight: CGFloat = 0.0
+
+        // Only a docked keyboard reserves a bottom inset. Test hidden/floating frames in screen space first:
+        // during rotation the screen already has its new bounds while this window can still have the old ones.
+        if !keyboardFrame.isEmpty, keyboardFrame.minY < screen.bounds.maxY - 1.0,
+            keyboardFrame.maxY >= screen.bounds.maxY - bottomTolerance,
+            convertedFrame.maxY >= bounds.maxY - bottomTolerance,
+            convertedFrame.maxX > bounds.minX, convertedFrame.minX < bounds.maxX {
+            keyboardHeight = min(bounds.height, max(0.0, bounds.maxY - convertedFrame.minY))
+        }
+
+        if keyboardHeight > 0.0, isHardwareKeyboardBar(keyboardFrame: keyboardFrame, deviceType: self.deviceMetrics.type, responderHasInputViews: false) {
+            let firstResponder = getFirstResponderAndAccessoryHeight(eventView).0
+            let responderHasInputViews = firstResponder?.inputView != nil || firstResponder?.inputAccessoryView != nil
+            if !responderHasInputViews {
+                keyboardHeight = 0.0
+            }
+        }
+
+        let inputHeight: CGFloat? = keyboardHeight > 0.0 ? keyboardHeight : nil
+        let currentLayout = self.updatingLayout?.layout ?? self.windowLayout
+        // Reproject the last authoritative frame when a window moves/resizes, even without a keyboard notification.
+        // Do not dirty an unchanged pending layout: UIKit can defer its commit throughout an orientation change.
+        guard currentLayout.inputHeight != inputHeight else {
+            return
+        }
+        var transition = transition
+        if self.shouldNotAnimateLikelyKeyboardAutocorrectionSwitch, let previousInputHeight = self.windowLayout.inputHeight,
+            abs(previousInputHeight - keyboardHeight) <= 44.1 {
+            transition = .immediate
+        }
+        self.updateLayout { $0.update(inputHeight: inputHeight, transition: transition, overrideTransition: false) }
     }
     
     /// Re-derives `deviceMetrics` from the current status bar height.

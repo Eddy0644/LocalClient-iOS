@@ -80,6 +80,7 @@ swift_library(
     testonly = True,
     srcs = [
         "Tests/AccountPresenceManagerTests.swift",
+        "Tests/ChatContextResultWidgetTests.swift",
         "Tests/LocalPrivacySettingsTests.swift",
         "Tests/LocalPrivacyTrafficTests.swift",
         "Tests/LocalPresenceReplayTests.swift",

@@ -5564,15 +5564,15 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     }
                     
                     self.setupSendActionOnViewUpdate({ [weak self] in
-                        guard let self, let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode else {
+                        guard let self else {
                             return
                         }
                         self.collapseInput()
                         
                         self.ignoreUpdateHeight = true
-                        textInputPanelNode.text = ""
                         self.requestUpdateChatInterfaceState(.immediate, overrideThreadId == nil, { state in
                             var state = state
+                            state = state.withUpdatedComposeInputState(ChatTextInputState())
                             state = state.withUpdatedReplyMessageSubject(nil)
                             state = state.withUpdatedSendMessageEffect(nil)
                             

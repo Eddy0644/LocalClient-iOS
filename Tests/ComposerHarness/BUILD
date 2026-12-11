@@ -4,6 +4,11 @@ load("//build-system/bazel-utils:plist_fragment.bzl", "plist_fragment")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
+exports_files([
+    "Sources/HarnessPanelHost.swift",
+    "Sources/HarnessScenario.swift",
+], visibility = ["//Tests/ChatLifecycleHarness:__pkg__"])
+
 config_setting(
     name = "explicit_test_simulator",
     define_values = {"explicitTestSimulator": "true"},

@@ -419,8 +419,11 @@ private final class NativeWindow: UIWindow, WindowHost {
     }
 }
 
-public func nativeWindowHostView() -> (UIWindow & WindowHost, WindowHostView) {
+public func nativeWindowHostView(windowScene: UIWindowScene?) -> (UIWindow & WindowHost, WindowHostView) {
     let window = NativeWindow(frame: UIScreen.main.bounds)
+    if let windowScene {
+        window.windowScene = windowScene
+    }
     registerMainWindowForScreenBounds(window)
     
     let rootViewController = WindowRootViewController()

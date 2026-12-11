@@ -86,6 +86,16 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+TEST_LOGS="${UI_TEST_LOGS:-bazel-testlogs/Tests/LocalSettingsHarness/LocalSettingsUITests}"
+if [[ "$TEST_LOGS" == "bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests" ]]; then
+cat > "$OUT/expected-visual-invariants.log" <<'EOF'
+Evidence scope: production nativeWindowHostView -> Window1 -> NavigationController -> real composer/editor. The small screen consumes ContainerViewLayout, never keyboard notifications or an independently written keyboard height. Isolated offline Account/Postbox, production enqueue, send coordinator and draft codec; not full authenticated ChatControllerNode, a photo/voice picker, iOS15 runtime, or physical-device proof.
+Keyboard: on each of three focus/type/dismiss cycles the composer must lift above the real software keyboard, settle without overlap, and return within 2pt of resting Y when hidden. The formerly covered Page action must receive a touch. Examine all moving frames for clipping, separation, and a panel lagging or snapping independently; do not infer animation quality from settled assertions.
+Sending: the production send button enqueues a ScheduledLocal message without a server acknowledgement. The accepted draft clears, persisted input is empty, and the native scheduled-messages accessory appears. A new draft after navigation back remains intact; no late action may clear it.
+Navigation: leave while the keyboard is visible, destination must have no keyboard/phantom inset; return, refocus and type again. Both legacy and engine backends. Navigation and keyboard should settle in their native transition duration; no persistent occlusion or duplicate content.
+Recording: simctl variable-rate real-time video, not resampled. LOCAL_SETTINGS_CAPTURE screenshot names/epoch timestamps identify each phase. Use ffprobe presentation timestamps and labelled frames to assess motion.
+EOF
+else
 cat > "$OUT/expected-visual-invariants.log" <<'EOF'
 Evidence scope: loginless fixture data rendered by the exact production Privacy & Security entries/item builders, then the production Local Privacy controller with production account-local storage in an isolated harness bundle. This is not an authenticated account test; native peer selection/account-backed destinations are not exercised. Local labels use built-in EN/ZH translations; upstream parent labels use the bundled English fallback.
 Before scrolling: Local Privacy is the first content row above Blocked Users, with and without optional passkeys/login-email/session rows; no duplicate old entry.
@@ -95,6 +105,7 @@ Member-presence target: production basic-group pane/search and profile-header it
 Keyboard target: production legacy/native panel and editors show the real software keyboard while typing. After dismissal the keyboard stays absent beyond 300ms, composer returns within 2pt of resting Y, and the formerly covered Page action receives touches. Three cycles plus leave/return/refocus; keyboard and composer should move smoothly together without a persistent gap. Harness layout is not the full ChatControllerNode inset driver.
 Recording: simctl variable-rate real-time video, not resampled. Screenshot names and epoch timestamps are in runner.log for selecting navigation/toggle ranges with tools/animation_sheet.py.
 EOF
+fi
 cat "$OUT/expected-visual-invariants.log"
 # Cold hosted runners have taken about 200s to initialize recording after compilation.
 READY_TIMEOUT=300
@@ -131,7 +142,6 @@ fi
 echo "Recording stopped; exporting native test evidence."
 
 # Bazel places the runner's xcresult in undeclared outputs, either loose or in outputs.zip.
-TEST_LOGS="${UI_TEST_LOGS:-bazel-testlogs/Tests/LocalSettingsHarness/LocalSettingsUITests}"
 if [ -f "$TEST_LOGS/test.log" ]; then
   # Make.py uses --test_output=errors; retain successful XCTest output without rerunning it.
   cp "$TEST_LOGS/test.log" "$OUT/runner.log"

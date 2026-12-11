@@ -256,6 +256,56 @@ final class LocalPrivacyTrafficTests: XCTestCase {
         XCTAssertFalse(self.server.waitForRequest("messages.sendMessage", count: 1, timeout: 0.1))
     }
 
+    func testInlineResultReturnsAcceptedScheduledIdBeforeNetworkAcknowledgement() throws {
+        LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0.scheduleMessages = true }
+        let account = self.makeAccount()
+        self.server.on("messages.sendInlineBotResult", .hold)
+        let result = self.inlineWidgetResult(caption: "Inline draft")
+        let ids = try XCTUnwrap(self.fixture.wait(TelegramEngine(account: account).messages.enqueueOutgoingMessageWithChatContextResult(to: self.peerId, threadId: nil, botId: self.accountId, result: result, sendPaidMessageStars: nil, correlationId: 73), timeout: 2))
+        let id = try XCTUnwrap(ids.first ?? nil)
+        XCTAssertEqual(id.namespace, Namespaces.Message.ScheduledLocal)
+        let stored = try XCTUnwrap(self.fixture.message(id))
+        XCTAssertEqual(stored.text, "Inline draft")
+        XCTAssertTrue(stored.flags.contains(.Unsent))
+        XCTAssertEqual(stored.attributes.compactMap { $0 as? OutgoingMessageInfoAttribute }.first?.correlationId, 73)
+        XCTAssertNotNil(localPrivacyAutomaticSchedule(stored.attributes))
+        let scheduled = try XCTUnwrap(self.fixture.wait(account.viewTracker.scheduledMessagesViewForLocation(.peer(peerId: self.peerId, threadId: nil)) |> take(1), timeout: 2))
+        XCTAssertTrue(scheduled.0.entries.contains(where: { $0.message.id == id }))
+    }
+
+    func testUnsupportedInlineWidgetReturnsNoAcceptedIds() throws {
+        let account = self.makeAccount()
+        let secretPeerId = PeerId(namespace: Namespaces.Peer.SecretChat, id: PeerId.Id._internalFromInt64Value(17))
+        let ids = try XCTUnwrap(self.fixture.wait(TelegramEngine(account: account).messages.enqueueOutgoingMessageWithChatContextResult(to: secretPeerId, threadId: nil, botId: self.accountId, result: self.inlineWidgetResult(caption: ""), sendPaidMessageStars: nil, correlationId: 74), timeout: 2))
+        XCTAssertTrue(ids.isEmpty)
+    }
+
+    func testInlineResultWithMissingDestinationReturnsNoAcceptedIds() throws {
+        let account = self.makeAccount()
+        let missingPeerId = StateSyncFixture.userPeerId(98765)
+        let ids = try XCTUnwrap(self.fixture.wait(TelegramEngine(account: account).messages.enqueueOutgoingMessageWithChatContextResult(to: missingPeerId, threadId: nil, botId: self.accountId, result: self.inlineWidgetResult(caption: "Keep this draft"), sendPaidMessageStars: nil, correlationId: 75), timeout: 2))
+        XCTAssertTrue(ids.compactMap { $0 }.isEmpty)
+    }
+
+    func testForwardCopiedFromLocalMessageRetainsSendCorrelation() throws {
+        LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0.scheduleMessages = true }
+        let sourceId = MessageId(peerId: self.peerId, namespace: Namespaces.Message.Local, id: 43)
+        self.store(id: sourceId, attributes: [])
+        let account = self.makeAccount()
+        self.server.on("messages.sendMessage", .hold)
+        let ids = try XCTUnwrap(self.fixture.wait(enqueueMessages(account: account, peerId: self.peerId, messages: [.forward(source: sourceId, threadId: nil, grouping: .auto, attributes: [], correlationId: 76)]), timeout: 2))
+        let id = try XCTUnwrap(ids.first ?? nil)
+        let stored = try XCTUnwrap(self.fixture.message(id))
+        XCTAssertEqual(id.namespace, Namespaces.Message.ScheduledLocal)
+        XCTAssertEqual(stored.text, "Privacy regression")
+        XCTAssertEqual(stored.attributes.compactMap { $0 as? OutgoingMessageInfoAttribute }.first?.correlationId, 76)
+    }
+
+    private func inlineWidgetResult(caption: String) -> ChatContextResult {
+        let media = TelegramMediaWidget(width: 300, height: 0, payload: Data([1, 2, 3]), chatData: Data(), publicData: Data(), publicDataHash: 0, widgetId: 42)
+        return .externalReference(ChatContextResult.ExternalReference(queryId: 1, id: "completion", type: "widget", title: nil, description: nil, url: nil, content: nil, thumbnail: nil, message: .widget(media: media, caption: caption, entities: nil, replyMarkup: nil)))
+    }
+
     private func makeAccount() -> Account {
         // The account may poll after applying a send confirmation. An unanswered poll
         // retains its subscriber/Postbox even when the scripted server drops its entry.

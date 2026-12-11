@@ -663,7 +663,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
     }
     
-    var layoutActionOnViewTransitionAction: (() -> Void)?
+    var pendingSendCompletion: ChatSendCompletion?
+    var sendCompletions: [ChatSendCompletion] = []
+    var sendCompletionHistoryAction: ((ChatHistoryListViewTransition) -> (ChatHistoryListViewTransition, ListViewUpdateSizeAndInsets?))?
+    var sendInputVersion: Int = 0
+    var completingSendInputVersion: Int?
     
     var lastPostedScheduledMessagesToastTimestamp: Double = 0.0
     var postedScheduledMessagesEventsDisposable: Disposable?
@@ -2615,10 +2619,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         }
                     }, shouldAnimateMessageTransition ? correlationId : nil)
                     
+                    let sendCompletion = strongSelf.takeSendCompletion()
                     strongSelf.presentScheduleTimePicker(completion: { [weak self] result in
                         if let strongSelf = self {
                             let transformedMessages = strongSelf.transformEnqueueMessages(messages, silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod, postpone: postpone)
-                            strongSelf.sendMessages(transformedMessages)
+                            strongSelf.sendMessages(transformedMessages, sendCompletion: sendCompletion)
                         }
                     })
                 } else {
@@ -2785,10 +2790,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         messages = strongSelf.transformEnqueueMessages(messages, silentPosting: true)
                         strongSelf.sendMessages(messages)
                     } else if schedule {
+                        let sendCompletion = strongSelf.takeSendCompletion()
                         strongSelf.presentScheduleTimePicker(completion: { [weak self] result in
                             if let strongSelf = self {
                                 let transformedMessages = strongSelf.transformEnqueueMessages(messages, silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod)
-                                strongSelf.sendMessages(transformedMessages)
+                                strongSelf.sendMessages(transformedMessages, sendCompletion: sendCompletion)
                             }
                         })
                     } else {
@@ -8667,7 +8673,19 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             interactive: interactive,
             force: force,
             saveInterfaceState: saveInterfaceState,
-            f,
+            { current in
+                var updated = f(current)
+                if let sentVersion = self.completingSendInputVersion {
+                    if sentVersion != self.sendInputVersion {
+                        updated = updated.updatedInterfaceState { state in
+                            ChatSendCompletion.preservingNewInput(sentVersion: sentVersion, currentVersion: self.sendInputVersion, current: current.interfaceState, updated: state)
+                        }
+                    }
+                } else if ChatSendCompletion.inputStateChanged(current.interfaceState, updated.interfaceState) {
+                    self.sendInputVersion &+= 1
+                }
+                return updated
+            },
             completion: completion
         )
     }
@@ -9339,14 +9357,57 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     func shouldDivertMessagesToScheduled(targetPeer: EnginePeer? = nil, messages: [EnqueueMessage]) -> Signal<Bool, NoError> {
         return .single(false)
     }
+
+    func takeSendCompletion() -> ChatSendCompletion? {
+        let completion = self.pendingSendCompletion
+        self.pendingSendCompletion = nil
+        return completion
+    }
+
+    func beginSendCompletion(_ completion: ChatSendCompletion?) {
+        if let completion, !self.sendCompletions.contains(where: { $0 === completion }) {
+            self.sendCompletions.append(completion)
+            self.updateSendCompletionHistoryAction()
+        }
+    }
+
+    func updateSendCompletionHistoryAction() {
+        self.sendCompletions.removeAll(where: { $0.isFinished })
+        if !self.sendCompletions.isEmpty, let action = self.sendCompletionHistoryAction {
+            self.chatDisplayNode.historyNode.layoutActionOnViewTransition = (action, nil)
+        } else {
+            self.chatDisplayNode.historyNode.layoutActionOnViewTransition = nil
+        }
+    }
+
+    func completeSendEnqueue(_ completion: ChatSendCompletion?, messageIds: [EngineMessage.Id?]) {
+        guard let completion else {
+            return
+        }
+        completion.enqueued(messageIds: messageIds, waitsForScheduledHistory: self.presentationInterfaceState.subject == .scheduledMessages)
+        if completion.isFinished && (!completion.isAccepted || !completion.hasMatchingHistory) {
+            self.chatDisplayNode.messageTransitionNode.removePending(correlationIds: completion.correlationIds, complete: completion.isAccepted)
+        }
+        self.updateSendCompletionHistoryAction()
+    }
     
-    func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false, presentSchedulePickerInOverlay: Bool = false) {
+    func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false, presentSchedulePickerInOverlay: Bool = false, sendCompletion: ChatSendCompletion? = nil) {
+        let sendCompletion = sendCompletion ?? self.takeSendCompletion()
+        let messages = sendCompletion?.prepare(messages: messages) ?? messages
         if case let .customChatContents(customChatContents) = self.subject {
+            switch customChatContents.kind {
+            case .quickReplyMessageInput, .welcomeMessages:
+                sendCompletion?.awaitCustomHistory()
+                self.beginSendCompletion(sendCompletion)
+            case .hashTagSearch, .businessLinkSetup:
+                self.completeSendEnqueue(sendCompletion, messageIds: [])
+            }
             customChatContents.enqueueMessages(messages: messages)
             return
         }
         
         guard let peerId = self.chatLocation.peerId else {
+            self.completeSendEnqueue(sendCompletion, messageIds: [])
             return
         }
 
@@ -9378,11 +9439,19 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             
             if commit || !isScheduledMessages {
                 self.commitPurposefulAction()
+                self.beginSendCompletion(sendCompletion)
                 
                 let _ = (enqueueMessages(account: self.context.account, peerId: peerId, messages: self.transformEnqueueMessages(messages, postpone: postpone))
-                |> deliverOnMainQueue).startStandalone(next: { [weak self] _ in
-                    if let strongSelf = self, strongSelf.presentationInterfaceState.subject != .scheduledMessages {
+                |> deliverOnMainQueue).startStandalone(next: { [weak self] messageIds in
+                    guard let strongSelf = self else {
+                        return
+                    }
+                    strongSelf.completeSendEnqueue(sendCompletion, messageIds: messageIds)
+                    if messageIds.contains(where: { $0 != nil }), strongSelf.presentationInterfaceState.subject != .scheduledMessages {
                         strongSelf.chatDisplayNode.historyNode.scrollToEndOfHistory()
+                    }
+                    if !isScheduledMessages && shouldOpenScheduledMessages && messageIds.contains(where: { $0 != nil }) {
+                        strongSelf.openScheduledMessages(force: true, completion: { _ in })
                     }
                 })
                 
@@ -9390,19 +9459,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 
                 self.updateChatPresentationInterfaceState(interactive: true, { $0.updatedShowCommands(false) })
                 
-                if !isScheduledMessages && shouldOpenScheduledMessages {
-                    if let layoutActionOnViewTransitionAction = self.layoutActionOnViewTransitionAction {
-                        self.layoutActionOnViewTransitionAction = nil
-                        layoutActionOnViewTransitionAction()
-                    }
-                    
-                    self.openScheduledMessages(force: true, completion: { _ in
-                    })
-                }
             } else {
                 self.presentScheduleTimePicker(style: media ? .media : .default, dismissByTapOutside: false, presentInOverlay: presentSchedulePickerInOverlay, completion: { [weak self] result in
                     if let strongSelf = self {
-                        strongSelf.sendMessages(strongSelf.transformEnqueueMessages(messages, silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod, postpone: postpone), commit: true)
+                        strongSelf.sendMessages(strongSelf.transformEnqueueMessages(messages, silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod, postpone: postpone), commit: true, sendCompletion: sendCompletion)
                     }
                 })
             }
@@ -9418,6 +9478,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         replyToSubject: ChatInterfaceState.ReplyMessageSubject? = nil,
         parameters: ChatSendMessageActionSheetController.SendParameters? = nil,
         getAnimatedTransitionSource: ((String) -> UIView?)? = nil,
+        clearInputText: Bool = false,
         completion: @escaping () -> Void = {}
     ) {
         if let _ = self.presentationInterfaceState.sendPaidMessageStars {
@@ -9425,10 +9486,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 guard let self else {
                     return
                 }
-                self.commitEnqueueMediaMessages(messages: legacyAssetPickerEnqueueMessages(context: self.context, account: self.context.account, signals: signals!, originalMediaReference: nil), silentPosting: silentPosting, scheduleTime: scheduleTime, postpone: postpone, parameters: parameters, getAnimatedTransitionSource: getAnimatedTransitionSource, completion: completion)
+                self.commitEnqueueMediaMessages(messages: legacyAssetPickerEnqueueMessages(context: self.context, account: self.context.account, signals: signals!, originalMediaReference: nil), silentPosting: silentPosting, scheduleTime: scheduleTime, postpone: postpone, parameters: parameters, getAnimatedTransitionSource: getAnimatedTransitionSource, clearInputText: clearInputText, completion: completion)
             })
         } else {
-            self.commitEnqueueMediaMessages(messages: legacyAssetPickerEnqueueMessages(context: self.context, account: self.context.account, signals: signals!, originalMediaReference: originalMediaReference), silentPosting: silentPosting, scheduleTime: scheduleTime, replyToSubject: replyToSubject, parameters: parameters, getAnimatedTransitionSource: getAnimatedTransitionSource, completion: completion)
+            self.commitEnqueueMediaMessages(messages: legacyAssetPickerEnqueueMessages(context: self.context, account: self.context.account, signals: signals!, originalMediaReference: originalMediaReference), silentPosting: silentPosting, scheduleTime: scheduleTime, replyToSubject: replyToSubject, parameters: parameters, getAnimatedTransitionSource: getAnimatedTransitionSource, clearInputText: clearInputText, completion: completion)
         }
     }
     
@@ -9441,14 +9502,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         parameters: ChatSendMessageActionSheetController.SendParameters?,
         fromGallery: Bool = false,
         getAnimatedTransitionSource: ((String) -> UIView?)? = nil,
+        clearInputText: Bool = false,
         completion: @escaping () -> Void = {}
     ) {
         if let _ = self.presentationInterfaceState.sendPaidMessageStars {
             self.presentPaidMessageAlertIfNeeded(count: count, forceDark: fromGallery, completion: { [weak self] postpone in
-                self?.commitEnqueueMediaMessages(messages: messages, silentPosting: silentPosting, scheduleTime: scheduleTime, postpone: postpone, replyToSubject: replyToSubject, parameters: parameters, getAnimatedTransitionSource: getAnimatedTransitionSource, presentSchedulePickerInOverlay: fromGallery, completion: completion)
+                self?.commitEnqueueMediaMessages(messages: messages, silentPosting: silentPosting, scheduleTime: scheduleTime, postpone: postpone, replyToSubject: replyToSubject, parameters: parameters, getAnimatedTransitionSource: getAnimatedTransitionSource, presentSchedulePickerInOverlay: fromGallery, clearInputText: clearInputText, completion: completion)
             })
         } else {
-            self.commitEnqueueMediaMessages(messages: messages, silentPosting: silentPosting, scheduleTime: scheduleTime, replyToSubject: replyToSubject, parameters: parameters, getAnimatedTransitionSource: getAnimatedTransitionSource, presentSchedulePickerInOverlay: fromGallery, completion: completion)
+            self.commitEnqueueMediaMessages(messages: messages, silentPosting: silentPosting, scheduleTime: scheduleTime, replyToSubject: replyToSubject, parameters: parameters, getAnimatedTransitionSource: getAnimatedTransitionSource, presentSchedulePickerInOverlay: fromGallery, clearInputText: clearInputText, completion: completion)
         }
     }
     
@@ -9461,8 +9523,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         parameters: ChatSendMessageActionSheetController.SendParameters? = nil,
         getAnimatedTransitionSource: ((String) -> UIView?)? = nil,
         presentSchedulePickerInOverlay: Bool = false,
+        clearInputText: Bool = false,
         completion: @escaping () -> Void = {}
     ) {
+        let inputVersion = self.sendInputVersion
         var animateTransition = true
         if let validLayout = self.chatDisplayNode.validLayout?.0 {
             if validLayout.metrics.widthClass != .compact {
@@ -9537,7 +9601,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         }
                         
                         usedCorrelationId = correlationId
-                        completionImpl = nil
+                        if scheduleTime == nil {
+                            completionImpl = nil
+                        }
                     }
                     
                     if let parameters {
@@ -9660,9 +9726,17 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         if let strongSelf = self {
                             strongSelf.chatDisplayNode.collapseInput()
 
-                            strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
-                                $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }
-                            })
+                            if strongSelf.sendInputVersion == inputVersion {
+                                strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
+                                    $0.updatedInterfaceState { state in
+                                        var state = state.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil)
+                                        if clearInputText {
+                                            state = state.withUpdatedComposeInputState(ChatTextInputState()).withUpdatedComposeDisableUrlPreviews([])
+                                        }
+                                        return state
+                                    }
+                                })
+                            }
                         }
                         completionImpl?()
                     }, usedCorrelationId)
@@ -9688,9 +9762,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     doSend(nil)
                 }
                 
-                if let _ = scheduleTime {
-                    completion()
-                }
             })
         }))
     }
@@ -9716,7 +9787,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             let replyMessageSubject = self.presentationInterfaceState.interfaceState.replyMessageSubject
             
             let sendPaidMessageStars = self.presentationInterfaceState.sendPaidMessageStars
-            if self.context.engine.messages.enqueueOutgoingMessageWithChatContextResult(to: peerId, threadId: self.chatLocation.threadId, botId: results.botId, result: result, replyToMessageId: replyMessageSubject?.subjectModel, hideVia: hideVia, silentPosting: silentPosting, scheduleTime: scheduleTime, sendPaidMessageStars: sendPaidMessageStars, postpone: postpone) {
+            let correlationId = Int64.random(in: 0 ..< Int64.max)
                 self.chatDisplayNode.setupSendActionOnViewUpdate({ [weak self] in
                     if let strongSelf = self {
                         strongSelf.chatDisplayNode.collapseInput()
@@ -9741,8 +9812,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                             return state
                         })
                     }
-                }, nil)
-            }
+                }, correlationId)
+            let sendCompletion = self.takeSendCompletion()
+            self.beginSendCompletion(sendCompletion)
+            let _ = (self.context.engine.messages.enqueueOutgoingMessageWithChatContextResult(to: peerId, threadId: self.chatLocation.threadId, botId: results.botId, result: result, replyToMessageId: replyMessageSubject?.subjectModel, hideVia: hideVia, silentPosting: silentPosting, scheduleTime: scheduleTime, sendPaidMessageStars: sendPaidMessageStars, postpone: postpone, correlationId: correlationId)
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] messageIds in
+                self?.completeSendEnqueue(sendCompletion, messageIds: messageIds)
+            })
         }
         
         if let scheduleTime {

@@ -900,23 +900,61 @@ extension ChatControllerImpl {
         }
         
         self.chatDisplayNode.setupSendActionOnViewUpdate = { [weak self] f, messageCorrelationId in
-            //print("setup layoutActionOnViewTransition")
-
             guard let self else {
                 return
             }
-            self.layoutActionOnViewTransitionAction = f
+            if let pending = self.pendingSendCompletion {
+                self.completeSendEnqueue(pending, messageIds: [])
+            }
+            let inputVersion = self.sendInputVersion
+            self.pendingSendCompletion = ChatSendCompletion(correlationId: messageCorrelationId ?? Int64.random(in: 0 ..< Int64.max), completion: { [weak self] in
+                guard let self else {
+                    return
+                }
+                self.completingSendInputVersion = inputVersion
+                f()
+                self.completingSendInputVersion = nil
+                if self.presentationInterfaceState.subject != .scheduledMessages {
+                    self.saveInterfaceState(includeScrollState: false)
+                }
+            })
             
             if !enableSendAnimationV2 {
                 self.chatDisplayNode.historyNode.pinToTopStableId = nil
             } else if !self.chatDisplayNode.historyNode.isStrictlyScrolledToPinToEdgeItem() {
                 self.chatDisplayNode.historyNode.pinToTopStableId = nil
             }
-            self.chatDisplayNode.historyNode.layoutActionOnViewTransition = ({ [weak self] transition in
-                f()
-                if let strongSelf = self, let validLayout = strongSelf.validLayout {
-                    strongSelf.layoutActionOnViewTransitionAction = nil
-                    
+        }
+        self.sendCompletionHistoryAction = { [weak self] transition in
+                guard let self else {
+                    return (transition, nil)
+                }
+                var correlationIds = Set<Int64>()
+                for item in transition.insertItems {
+                    if let messageItem = item.item as? ChatMessageItem {
+                        for (message, _) in messageItem.content {
+                            for attribute in message.attributes {
+                                if let attribute = attribute as? OutgoingMessageInfoAttribute, let correlationId = attribute.correlationId {
+                                    correlationIds.insert(correlationId)
+                                }
+                            }
+                        }
+                    }
+                }
+                var matched = false
+                for completion in self.sendCompletions {
+                    if completion.historyUpdated(correlationIds: correlationIds) {
+                        matched = true
+                    }
+                }
+                // The history node consumes its hook before calling it. Re-arm only for
+                // still-pending sends; an unrelated update must not consume their actions.
+                self.updateSendCompletionHistoryAction()
+                guard matched else {
+                    return (transition, nil)
+                }
+                let strongSelf = self
+                if let validLayout = strongSelf.validLayout {
                     var mappedTransition: (ChatHistoryListViewTransition, ListViewUpdateSizeAndInsets?)?
                     
                     let isScheduledMessages: Bool
@@ -992,25 +1030,15 @@ extension ChatControllerImpl {
                     }
                 }
                 return (transition, nil)
-            }, messageCorrelationId)
-        }
+            }
         
         self.chatDisplayNode.sendMessages = { [weak self] messages, silentPosting, scheduleTime, repeatPeriod, isAnyMessageTextPartitioned, postpone in
             guard let strongSelf = self else {
                 return
             }
 
-            var correlationIds: [Int64] = []
-            for message in messages {
-                switch message {
-                case let .message(_, _, _, _, _, _, _, _, correlationId, _):
-                    if let correlationId = correlationId {
-                        correlationIds.append(correlationId)
-                    }
-                default:
-                    break
-                }
-            }
+            let sendCompletion = strongSelf.takeSendCompletion()
+            let messages = sendCompletion?.prepare(messages: messages) ?? messages
             strongSelf.commitPurposefulAction()
             
             if let peerId = strongSelf.chatLocation.peerId {
@@ -1047,6 +1075,7 @@ extension ChatControllerImpl {
                             ]
                         )
                         strongSelf.present(alertController, in: .window(.root))
+                        strongSelf.completeSendEnqueue(sendCompletion, messageIds: [])
                         return
                     }
                 }
@@ -1061,22 +1090,23 @@ extension ChatControllerImpl {
                         forwardSourcePeerIds.insert(source.peerId)
                         
                         var added = false
-                        if var last = forwardedMessages.last {
+                        if let last = forwardedMessages.last {
                             if let currentMessage = last.first, case let .forward(currentSource, _, _, _, _) = currentMessage, currentSource.peerId == source.peerId {
-                                last.append(message)
+                                forwardedMessages[forwardedMessages.count - 1].append(message)
                                 added = true
                             }
                         }
                         if !added {
                             forwardedMessages.append([message])
                         }
+                    } else {
+                        forwardedMessages.append([message])
                     }
                 }
                 
                 let _ = (strongSelf.shouldDivertMessagesToScheduled(messages: transformedMessages)
                 |> deliverOnMainQueue).start(next: { shouldDivert in
                     let signal: Signal<[EngineMessage.Id?], NoError>
-                    var shouldOpenScheduledMessages = false
                     if forwardSourcePeerIds.count > 1 {
                         var forwardedMessages = forwardedMessages
                         if shouldDivert {
@@ -1090,7 +1120,6 @@ extension ChatControllerImpl {
                                     }
                                 }
                             }
-                            shouldOpenScheduledMessages = true
                         }
                         
                         var signals: [Signal<[EngineMessage.Id?], NoError>] = []
@@ -1116,27 +1145,21 @@ extension ChatControllerImpl {
                                     return attributes
                                 }
                             }
-                            shouldOpenScheduledMessages = true
                         }
                         
                         signal = enqueueMessages(account: strongSelf.context.account, peerId: peerId, messages: transformedMessages)
                     }
                     
+                    strongSelf.beginSendCompletion(sendCompletion)
                     let _ = (signal
                     |> deliverOnMainQueue).startStandalone(next: { messageIds in
                         guard let strongSelf = self else {
                             return
                         }
+                        strongSelf.completeSendEnqueue(sendCompletion, messageIds: messageIds)
                         if case .scheduledMessages = strongSelf.presentationInterfaceState.subject {
-                        } else {
+                        } else if messageIds.contains(where: { $0 != nil }) {
                             strongSelf.chatDisplayNode.historyNode.scrollToEndOfHistory()
-                            
-                            if shouldOpenScheduledMessages {
-                                if let layoutActionOnViewTransitionAction = strongSelf.layoutActionOnViewTransitionAction {
-                                    strongSelf.layoutActionOnViewTransitionAction = nil
-                                    layoutActionOnViewTransitionAction()
-                                }
-                            }
                         }
                     })
                     
@@ -1145,11 +1168,14 @@ extension ChatControllerImpl {
             } else if case let .customChatContents(customChatContents) = strongSelf.subject {
                 switch customChatContents.kind {
                 case .hashTagSearch:
-                    break
+                    strongSelf.completeSendEnqueue(sendCompletion, messageIds: [])
                 case .quickReplyMessageInput, .welcomeMessages:
+                    sendCompletion?.awaitCustomHistory()
+                    strongSelf.beginSendCompletion(sendCompletion)
                     customChatContents.enqueueMessages(messages: messages)
                     strongSelf.chatDisplayNode.historyNode.scrollToEndOfHistory()
                 case let .businessLinkSetup(link):
+                    strongSelf.completeSendEnqueue(sendCompletion, messageIds: [])
                     if messages.count > 1 {
                         let alertController = textAlertController(
                             context: strongSelf.context,
@@ -1183,6 +1209,8 @@ extension ChatControllerImpl {
                     
                     strongSelf.present(UndoOverlayController(presentationData: strongSelf.presentationData, content: .succeed(text: strongSelf.presentationData.strings.Business_Links_EditLinkToastSaved, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
                 }
+            } else {
+                strongSelf.completeSendEnqueue(sendCompletion, messageIds: [])
             }
             strongSelf.updateChatPresentationInterfaceState(interactive: true, { $0.updatedShowCommands(false) })
         }

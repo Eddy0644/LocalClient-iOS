@@ -64,22 +64,6 @@ ios_application(
     deps = [":Main", ":ChatLifecycleHarnessLib"],
 )
 
-swift_library(
-    name = "ChatSendCompletionTestHostLib",
-    testonly = True,
-    srcs = ["Sources/CompletionTestHost.swift"],
-)
-
-ios_application(
-    name = "ChatSendCompletionTestHost",
-    testonly = True,
-    bundle_id = "org.eddy0644.ChatSendCompletionTestHost",
-    families = ["iphone"],
-    minimum_os_version = "15.0",
-    infoplists = [":Info"],
-    deps = [":Main", ":ChatSendCompletionTestHostLib"],
-)
-
 ios_test_runner(name = "Runner", device_type = "iPhone 17", os_version = "27.0")
 
 swift_library(
@@ -97,7 +81,6 @@ ios_unit_test(
     name = "ChatSendCompletionTests",
     minimum_os_version = "15.0",
     runner = ":Runner",
-    test_host = ":ChatSendCompletionTestHost",
     linkopts = ["-framework", "MediaPlayer"],
     deps = [":ChatSendCompletionTestsLib"],
 )

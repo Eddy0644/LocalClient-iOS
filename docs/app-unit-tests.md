@@ -27,11 +27,9 @@ window geometry restore them and invoke the unmodified rules_apple launchers thr
 No compiler or Bazel server runs on that test machine, and the retained artifact permits rerunning only the failed test
 job. All independent focused checks still run after a failure; any failure blocks the separate device archive job.
 This keeps compiler/server memory and post-build machine state separate from native test execution;
-it does not change XCTest filters or medium/large target deadlines (300/900 seconds). Send completion sets the
-runner's supported `STARTUP_TIMEOUT_SEC=300` inside its unchanged 300-second total deadline. Two isolated attempts
-were interrupted by the inner 150-second watchdog before any test case started, then spent the remaining budget
-rebooting the simulator. This lets the initial launch use the remaining budget instead; it neither extends the
-overall deadline nor retries an assertion failure. Other targets retain the default 150-second startup watchdog.
+it does not change XCTest filters or medium/large target deadlines (300/900 seconds). Send completion uses native
+hostless XCTest because its state and codec tests need no application lifecycle. Hosted targets retain the runner's
+default 150-second startup watchdog. No assertion failure is retried.
 The wrapper supplies the Bazel runfiles/test-output environment and preserves native exit status.
 Timeouts terminate the launcher's process group, including surviving descendants. Memory/process snapshots, bounded
 simulator logs and stack samples accompany failures; separate Core filters retain separate results. This execution
@@ -115,10 +113,14 @@ coordinator and preservation of newer input. Scheduled enqueue on an ordinary ch
 for a normal-history insertion; ordinary sends still wait for their own correlated insertion. Completion runs once,
 regardless of event order, and cannot clear a subsequently edited or identically retyped draft. Core traffic tests
 cover real local enqueue and accepted inline-result IDs. No test turns local acceptance into a server acknowledgement.
-These coordinator tests run in a minimal scene-based UIKit host, not the recorded chat app. In the failed standalone
-run that app started only near the XCTest startup deadline; its offline account and composer are unrelated to these
-tests. The test bundle still links the production coordinator and state codecs; the separate UI target retains its
-real account and composer. The minimal host does not establish the cause of the earlier simulator startup delays.
+These coordinator tests run in native hostless XCTest, not the recorded chat app: they require neither UIApplication
+nor Darwin notifications. The pinned runner selects its logic-test path when `test_host` is absent and invokes the
+simulator's native `xctest` tool without `xcodebuild`. A pre-launch sample of the previous hosted path recorded a
+4.1 GB physical footprint and 5.8 GB peak in `xcodebuild`; that is evidence of startup overhead, not proof of the
+underlying timeout cause. [The unchanged prebuilt bundle passed all 13 tests through the hostless path](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48945593933)
+within the existing 300-second deadline. The test bundle still links the production coordinator and state codecs;
+the separate UI target retains its real account and composer, and tests needing application lifecycle or Darwin IPC
+remain hosted.
 
 `//Tests/ChatLifecycleHarness:ChatLifecycleUITests` uses the production native window and navigation containers,
 real composer/editor, real offline Account/Postbox, enqueue, shared send coordinator and draft persistence codec.

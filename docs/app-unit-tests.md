@@ -146,6 +146,21 @@ query traversed accessibility nodes incrementally for about 19 seconds before re
 five-second waiter had interrupted it. Recorded frame 2500 (PTS 374.442 s) independently shows the keyboard-free
 destination. Keyboard queries therefore use an indexed result rather than `firstMatch`; gestures, absence assertions
 and their five-second deadlines are unchanged. This observation failure does not diagnose the earlier first-focus losses.
+In [the isolated runtime run 48993125676](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48993125676), the engine
+launched and lifted its editor from y811 to y503, but the next `editor.frame` read also exceeded XCTest's query deadline.
+The app received the `firstMatch` request at 15:52:47.491 and returned the correct TextView at 15:53:19.777, after the
+runner's 15:53:17.517 timeout. The successful and late lookups performed the same 335 AX fetches, not an infinite loop;
+the indexed keyboard lookup instead captured a hierarchy in 0.04 seconds. The editor now uses the same indexed query
+strategy. No production responder code, gestures, geometry assertions or deadlines change for this observation fix.
+
+The free runner's offline surface simulator disables and unloads only its own `com.apple.apsd` service before testing.
+This bounds unrelated push-service activity observed in the failed launch runs; it does not disable host services,
+keyboard services or diagnostic logging, and is not applied to the other native test suites or shipped app. In the
+isolated run, simulator/host diagnosticd CPU snapshots fell from 27.8%/13.3% before removal to 1.1%/0.7% before testing;
+APNs was absent and launch succeeded, but the TextView query still failed as described above. These snapshots do not
+prove APNs caused the previous launch failures or the AX latency. Setup verifies both disabled and unloaded state,
+retains its evidence under `chat-lifecycle-proof-<run>/runtime`, and deletes the owned simulator afterward. This offline
+host is not push-delivery acceptance evidence.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

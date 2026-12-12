@@ -160,6 +160,21 @@ jobs:
           xcrun simctl bootstatus "$DEVICE" -b
           # Present the owned simulator in Device Hub for visual evidence.
           open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+          if [ "${{ matrix.suite }}" = surface ]; then
+            # The offline surface host does not exercise APNs. Keep logging and keyboard services running.
+            RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
+            mkdir -p "$RUNTIME"
+            ps -axo pid,ppid,%cpu,rss,comm > "$RUNTIME/before-processes.log"
+            xcrun simctl spawn "$DEVICE" launchctl print user/foreground/com.apple.apsd > "$RUNTIME/apsd-before.log"
+            xcrun simctl spawn "$DEVICE" launchctl disable user/foreground/com.apple.apsd
+            xcrun simctl spawn "$DEVICE" launchctl bootout user/foreground/com.apple.apsd
+            xcrun simctl spawn "$DEVICE" launchctl print-disabled user/foreground > "$RUNTIME/disabled-services.log"
+            grep -E '"com\.apple\.apsd"[[:space:]]*=>[[:space:]]*disabled' "$RUNTIME/disabled-services.log"
+            if xcrun simctl spawn "$DEVICE" launchctl print user/foreground/com.apple.apsd > "$RUNTIME/apsd-after.log" 2>&1; then
+              echo 'APNs service is still loaded' >&2
+              exit 1
+            fi
+          fi
 
       - name: Check send acceptance
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.simulator.outcome == 'success' }}
@@ -237,6 +252,7 @@ jobs:
             bazel-testlogs/submodules/Display/WindowKeyboardLayoutTests
             bazel-testlogs/Tests/ChatLifecycleHarness/ChatSendCompletionTests
             bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests
+            ${{ runner.temp }}/chat-lifecycle-proof/runtime
           if-no-files-found: warn
           retention-days: 7
 

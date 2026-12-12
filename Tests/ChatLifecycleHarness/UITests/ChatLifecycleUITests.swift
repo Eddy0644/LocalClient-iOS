@@ -23,10 +23,10 @@ final class ChatLifecycleUITests: XCTestCase {
         let state = app.staticTexts["lifecycle.state"]
         XCTAssertTrue(state.waitForExistence(timeout: 45))
         self.wait(state, "value CONTAINS %@", ["backend=\(backend)"])
-        let editor = app.textViews.firstMatch
+        // Snapshot-backed queries avoid firstMatch's incremental traversal of the keyboard hierarchy.
+        let editor = app.textViews.element(boundBy: 0)
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         let restingY = editor.frame.minY
-        // Absence checks must not use firstMatch's incremental accessibility traversal.
         let keyboard = app.keyboards.element(boundBy: 0)
         let page = app.buttons["lifecycle.pageAction"]
         self.capture(app, "window-\(backend)-resting")

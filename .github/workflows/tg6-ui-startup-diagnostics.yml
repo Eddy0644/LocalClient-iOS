@@ -1,0 +1,141 @@
+name: tg6 UI startup diagnostics
+permissions:
+  contents: read
+  actions: read
+jobs:
+  observe_ui_startup:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - name: Select existing toolchain
+      run: |
+        XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+        sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+        xcodebuild -version
+    - uses: actions/download-artifact@v4
+      with:
+        name: native-tests-33
+        run-id: 49024881179
+        github-token: ${{ github.token }}
+        path: ${{ runner.temp }}/prebuilt-tests
+    - name: Restore unchanged native tests
+      run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz"
+    - name: Prepare settings simulator
+      id: simulator
+      timeout-minutes: 10
+      shell: bash
+      run: |
+        set -euo pipefail
+        DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+        echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
+        defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+        xcrun simctl boot "$DEVICE"
+        xcrun simctl bootstatus "$DEVICE" -b
+        # Present the owned simulator in Device Hub for visual evidence.
+        open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+        if [ "surface" = surface ]; then
+          # The offline surface host does not exercise APNs. Keep logging and keyboard services running.
+          RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
+          mkdir -p "$RUNTIME"
+          ps -axo pid,ppid,%cpu,rss,comm > "$RUNTIME/before-processes.log"
+          xcrun simctl spawn "$DEVICE" launchctl print user/foreground/com.apple.apsd > "$RUNTIME/apsd-before.log"
+          xcrun simctl spawn "$DEVICE" launchctl disable user/foreground/com.apple.apsd
+          xcrun simctl spawn "$DEVICE" launchctl bootout user/foreground/com.apple.apsd
+          xcrun simctl spawn "$DEVICE" launchctl print-disabled user/foreground > "$RUNTIME/disabled-services.log"
+          grep -E '"com\.apple\.apsd"[[:space:]]*=>[[:space:]]*disabled' "$RUNTIME/disabled-services.log"
+          if xcrun simctl spawn "$DEVICE" launchctl print user/foreground/com.apple.apsd > "$RUNTIME/apsd-after.log" 2>&1; then
+            echo 'APNs service is still loaded' >&2
+            exit 1
+          fi
+        fi
+    - name: Observe startup without extending native deadlines
+      shell: bash
+      run: |
+        python3 -u - <<'PY'
+        from concurrent.futures import ThreadPoolExecutor
+        from datetime import datetime, timezone
+        from pathlib import Path
+        import os
+        import subprocess
+        import sys
+        import time
+
+        root = Path(os.environ["RUNNER_TEMP"]) / "startup-proof"
+        root.mkdir()
+
+        def capture(directory, name, command):
+            with (directory / name).open("w") as log:
+                print(datetime.now(timezone.utc).isoformat(), command, file=log, flush=True)
+                try:
+                    result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=5)
+                    print("exit", result.returncode, file=log)
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    print(error, file=log)
+
+        def sample_processes(directory, name):
+            selector = ["-f", "/" + name + "( |$)"] if name in ("ChatLifecycleHarness", "ChatLifecycleUITests-Runner") else ["-x", name]
+            try:
+                result = subprocess.run(["pgrep", *selector], capture_output=True, text=True, timeout=3)
+                (directory / (name + "-pids.log")).write_text(result.stdout + result.stderr)
+                for pid in result.stdout.split():
+                    if pid.isdecimal():
+                        capture(directory, f"sample-{pid}.log",
+                                ["sample", pid, "1", "10", "-file", str(directory / f"sample-{pid}.txt")])
+            except (OSError, subprocess.TimeoutExpired) as error:
+                (directory / (name + "-pids.log")).write_text(str(error))
+
+        log_path = Path("bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests/test.log")
+        command = ["bash", "-c", 'set -euo pipefail\nif xcrun simctl get_app_container "$CI_SIMULATOR_UDID" org.eddy0644.ChatLifecycleHarness app >/dev/null 2>&1; then\n  xcrun simctl uninstall "$CI_SIMULATOR_UDID" org.eddy0644.ChatLifecycleHarness\nfi\nUI_TEST_LOGS=bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests \\\n  bash build-system/capture_local_settings.sh "$RUNNER_TEMP/chat-lifecycle-proof" "$CI_SIMULATOR_UDID" -- \\\n  python3 -u build-system/run_prebuilt_ios_test.py \\\n  //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" --timeout=900 2>&1 | tee "$RUNNER_TEMP/build.log"\n']
+        with ThreadPoolExecutor(max_workers=10) as observers:
+            with (root / "runner.log").open("w") as log:
+                process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+                launch_started = None
+                captured = set()
+                while process.poll() is None:
+                    text = log_path.read_text(errors="replace") if log_path.exists() else ""
+                    now = time.monotonic()
+                    if launch_started is None and "Running test-without-building with device" in text:
+                        launch_started = now
+                        print("native startup observed", datetime.now(timezone.utc).isoformat(), flush=True)
+                    if launch_started is not None and "Test Suite '" not in text:
+                        for threshold in (120, 135):
+                            if now - launch_started >= threshold and threshold not in captured:
+                                captured.add(threshold)
+                                sample_dir = root / f"startup-{threshold}"
+                                sample_dir.mkdir()
+                                print("startup capture", threshold, datetime.now(timezone.utc).isoformat(), flush=True)
+                                observers.submit(capture, sample_dir, "processes.log", ["ps", "-axo", "pid,ppid,%cpu,rss,comm"])
+                                observers.submit(capture, sample_dir, "memory.log", ["vm_stat"])
+                                observers.submit(capture, sample_dir, "swap.log", ["sysctl", "hw.memsize", "vm.swapusage"])
+                                for executable in ("xcodebuild", "testmanagerd", "diagnosticd", "apsd", "ChatLifecycleHarness", "ChatLifecycleUITests-Runner", "simctl"):
+                                    observers.submit(sample_processes, sample_dir, executable)
+                    time.sleep(0.2)
+                status = process.wait()
+        print("native surface exit", status, flush=True)
+        sys.exit(status)
+        PY
+      timeout-minutes: 20
+    - name: Release owned simulator
+      if: always() && env.CI_SIMULATOR_UDID != ''
+      run: |
+        xcrun simctl shutdown "$CI_SIMULATOR_UDID" || true
+        xcrun simctl delete "$CI_SIMULATOR_UDID"
+    - name: Preserve native results and pre-kill samples
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ui-startup-proof-${{ github.run_id }}
+        path: |
+          ${{ runner.temp }}/startup-proof
+          ${{ runner.temp }}/chat-lifecycle-proof
+          bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests
+        if-no-files-found: error
+        retention-days: 7
+'on':
+  workflow_dispatch: null

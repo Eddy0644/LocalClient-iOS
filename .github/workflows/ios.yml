@@ -192,6 +192,9 @@ jobs:
       - name: Check send completion
         if: ${{ !cancelled() && matrix.suite == 'completion' && steps.simulator.outcome == 'success' }}
         shell: bash
+        env:
+          # Keep the outer 300s deadline; do not spend its remaining time rebooting at 150s.
+          STARTUP_TIMEOUT_SEC: '300'
         run: |
           set -euo pipefail
           python3 -u build-system/run_prebuilt_ios_test.py \

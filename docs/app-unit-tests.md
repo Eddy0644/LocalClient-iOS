@@ -27,8 +27,12 @@ window geometry restore them and invoke the unmodified rules_apple launchers thr
 No compiler or Bazel server runs on that test machine, and the retained artifact permits rerunning only the failed test
 job. All independent focused checks still run after a failure; any failure blocks the separate device archive job.
 This keeps compiler/server memory and post-build machine state separate from native test execution;
-it does not change XCTest filters, the runner's 150-second startup watchdog, or medium/large target deadlines
-(300/900 seconds). The wrapper supplies the Bazel runfiles/test-output environment and preserves native exit status.
+it does not change XCTest filters or medium/large target deadlines (300/900 seconds). Send completion sets the
+runner's supported `STARTUP_TIMEOUT_SEC=300` inside its unchanged 300-second total deadline. Two isolated attempts
+were interrupted by the inner 150-second watchdog before any test case started, then spent the remaining budget
+rebooting the simulator. This lets the initial launch use the remaining budget instead; it neither extends the
+overall deadline nor retries an assertion failure. Other targets retain the default 150-second startup watchdog.
+The wrapper supplies the Bazel runfiles/test-output environment and preserves native exit status.
 Timeouts terminate the launcher's process group, including surviving descendants. Memory/process snapshots, bounded
 simulator logs and stack samples accompany failures; separate Core filters retain separate results. This execution
 isolation follows pre-test startup failures, not a claim that memory pressure was proven to cause them. The instrumented

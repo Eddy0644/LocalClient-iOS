@@ -39,48 +39,50 @@ jobs:
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
           # Isolate Device Hub presentation from native application/test startup.
-      - name: Sample before the unchanged test deadline
-        env:
-          STARTUP_TIMEOUT_SEC: '300'
+      - name: Run the same model tests without an application host
         run: |
           python3 -u - <<'PY'
+          import json
           import os
           from pathlib import Path
-          import subprocess
+          import re
+          import runpy
           import sys
-          import threading
 
-          out = Path('startup-probe')
+          workspace = Path.cwd()
+          launcher = workspace / 'bazel-bin/Tests/ChatLifecycleHarness/ChatSendCompletionTests'
+          runfiles = Path(str(launcher) + '.runfiles').resolve()
+          root = runfiles / '_main'
+          script = launcher.read_text()
+          bundle = root / re.search(r'^TEST_BUNDLE_PATH="([^"]+)"', script, re.M)[1]
+          runner = root / re.search(r'^cmd=\("([^"]+)"', script, re.M)[1]
+          assert bundle.exists() and runner.is_file()
+          out = (workspace / 'startup-probe').resolve()
           out.mkdir()
-
-          def capture():
-              commands = [
-                  ('processes', ['ps', '-axo', 'pid,ppid,stat,%cpu,rss,comm']),
-                  ('host', ['sample', 'ChatSendCompletionTestHost', '1', '10', '-file', str(out / 'host.sample.txt')]),
-                  ('xcodebuild', ['sample', 'xcodebuild', '1', '10', '-file', str(out / 'xcodebuild.sample.txt')]),
-                  ('debugserver', ['sample', 'debugserver', '1', '10', '-file', str(out / 'debugserver.sample.txt')]),
-              ]
-              for name, command in commands:
-                  with (out / f'{name}.log').open('w') as log:
-                      try:
-                          result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=15)
-                          print('Startup sample', name, result.returncode, flush=True)
-                      except (OSError, subprocess.TimeoutExpired) as error:
-                          print(error, file=log)
-                          print('Startup sample', name, str(error), flush=True)
-
-          timer = threading.Timer(180, capture)
-          timer.start()
-          try:
-              result = subprocess.run([
-                  sys.executable, '-u', 'build-system/run_prebuilt_ios_test.py',
-                  '//Tests/ChatLifecycleHarness:ChatSendCompletionTests',
-                  os.environ['CI_SIMULATOR_UDID'], '--timeout=300',
-              ])
-          finally:
-              timer.cancel()
-              timer.join()
-          sys.exit(result.returncode)
+          env = os.environ.copy()
+          env.update({
+              'RUNFILES_DIR': str(runfiles), 'TEST_SRCDIR': str(runfiles),
+              'TEST_WORKSPACE': '_main',
+              'XCODE_VERSION_OVERRIDE': json.loads((workspace / 'versions.json').read_text())['xcode'],
+          })
+          options = out / 'launch-options.json'
+          options.write_text(json.dumps({'env_vars': {
+              'TEST_SRCDIR': str(runfiles),
+              'TEST_UNDECLARED_OUTPUTS_DIR': str(out),
+              'XML_OUTPUT_FILE': str(out / 'test.xml'),
+          }}))
+          helper = runpy.run_path('build-system/run_prebuilt_ios_test.py')
+          helper['snapshot'](out, 'before')
+          status = helper['run_command']([
+              str(runner), '-v', '--test_bundle_path=' + str(bundle),
+              '--test_type=logic_test', '--work_dir=' + str(out / 'work'),
+              '--output_dir=' + str(out / 'outputs'),
+              '--launch_options_json_path=' + str(options),
+              'test', '--platform=ios_simulator', '--id=' + os.environ['CI_SIMULATOR_UDID'],
+          ], cwd=root, env=env, log_path=out / 'test.log', timeout=300)
+          print((out / 'test.log').read_text(), flush=True)
+          helper['snapshot'](out, 'after')
+          sys.exit(status)
           PY
       - name: Release owned simulator
         if: always() && env.CI_SIMULATOR_UDID != ''

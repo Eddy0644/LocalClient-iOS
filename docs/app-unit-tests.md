@@ -52,6 +52,10 @@ not a second launch of LocalSettingsHarness. In [run 48996174204](https://github
 all 11 traffic tests passed, but the subsequent hosted inline invocation exhausted its startup watchdog before any
 host launch or test case. Removing that unnecessary host avoids this orchestration path; it does not establish why
 Xcode was slow. Lifecycle/notification-dependent privacy tests remain in the hosted target, with unchanged assertions.
+The bounded [startup diagnostic run 49010936537](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49010936537)
+reused the unchanged run-31 binaries and original hosted filters: all 11 traffic and six inline tests passed. Neither
+invocation reached the 120-second sampling threshold before its test suite started, so no pre-timeout stacks were
+captured. This does not identify the intermittent startup failure's cause; the one-off workflow was removed afterward.
 `//submodules/TelegramStringFormatting:TelegramStringFormattingTests`, filtered to `PresenceActivityTests`, covers
 the resulting online window and refresh deadlines without constructing app strings.
 `//submodules/SettingsUI:SettingsUITests`, filtered to

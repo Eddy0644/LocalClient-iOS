@@ -111,6 +111,10 @@ coordinator and preservation of newer input. Scheduled enqueue on an ordinary ch
 for a normal-history insertion; ordinary sends still wait for their own correlated insertion. Completion runs once,
 regardless of event order, and cannot clear a subsequently edited or identically retyped draft. Core traffic tests
 cover real local enqueue and accepted inline-result IDs. No test turns local acceptance into a server acknowledgement.
+These coordinator tests run in a minimal scene-based UIKit host, not the recorded chat app. In the failed standalone
+run that app started only near the XCTest startup deadline; its offline account and composer are unrelated to these
+tests. The test bundle still links the production coordinator and state codecs; the separate UI target retains its
+real account and composer. The minimal host does not establish the cause of the earlier simulator startup delays.
 
 `//Tests/ChatLifecycleHarness:ChatLifecycleUITests` uses the production native window and navigation containers,
 real composer/editor, real offline Account/Postbox, enqueue, shared send coordinator and draft persistence codec.

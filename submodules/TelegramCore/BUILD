@@ -80,7 +80,6 @@ swift_library(
     testonly = True,
     srcs = [
         "Tests/AccountPresenceManagerTests.swift",
-        "Tests/ChatContextResultWidgetTests.swift",
         "Tests/LocalPrivacySettingsTests.swift",
         "Tests/LocalPrivacyTrafficTests.swift",
         "Tests/LocalPresenceReplayTests.swift",
@@ -112,5 +111,24 @@ ios_unit_test(
     runner = ":LocalPrivacySettingsTestRunner",
     test_host = "//Tests/LocalSettingsHarness:LocalSettingsHarness",
     deps = [":LocalPrivacySettingsTestsLib"],
+    visibility = ["//visibility:public"],
+)
+
+swift_library(
+    name = "ChatContextResultWidgetTestsLib",
+    testonly = True,
+    srcs = ["Tests/ChatContextResultWidgetTests.swift"],
+    deps = [
+        ":TelegramCore",
+        "//submodules/Postbox:Postbox",
+        "//submodules/TelegramApi:TelegramApi",
+    ],
+)
+
+ios_unit_test(
+    name = "ChatContextResultWidgetTests",
+    minimum_os_version = "15.0",
+    runner = ":LocalPrivacySettingsTestRunner",
+    deps = [":ChatContextResultWidgetTestsLib"],
     visibility = ["//visibility:public"],
 )

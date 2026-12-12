@@ -65,6 +65,7 @@ jobs:
             //Tests/ChatLifecycleHarness:ChatLifecycleUITests \
             //submodules/Display:WindowKeyboardLayoutTests \
             //submodules/Display:WindowKeyboardLayoutIPadTests \
+            //submodules/TelegramCore:ChatContextResultWidgetTests \
             //submodules/TelegramCore:LocalPrivacySettingsTests; do
             python3 -u build-system/Make/Make.py \
               --bazelUserRoot="$RUNNER_TEMP/bazel" build --continueOnError \
@@ -85,6 +86,7 @@ jobs:
             Tests/ChatLifecycleHarness/ChatLifecycleUITests \
             submodules/Display/WindowKeyboardLayoutTests \
             submodules/Display/WindowKeyboardLayoutIPadTests \
+            submodules/TelegramCore/ChatContextResultWidgetTests \
             submodules/TelegramCore/LocalPrivacySettingsTests; do
             INPUTS+=("bazel-bin/$TARGET" "bazel-bin/$TARGET.runfiles")
           done
@@ -192,9 +194,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -u build-system/run_prebuilt_ios_test.py \
-            //submodules/TelegramCore:LocalPrivacySettingsTests "$CI_SIMULATOR_UDID" --timeout=300 \
-            --filter=ChatContextResultWidgetTests \
-            --output=bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/inline 2>&1 | tee "$RUNNER_TEMP/build.log"
+            //submodules/TelegramCore:ChatContextResultWidgetTests "$CI_SIMULATOR_UDID" --timeout=300 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check window keyboard geometry
         if: ${{ !cancelled() && matrix.suite == 'window' && steps.simulator.outcome == 'success' }}
@@ -249,6 +249,7 @@ jobs:
           name: policy-failure-${{ matrix.suite }}-${{ github.run_number }}
           path: |
             bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests
+            bazel-testlogs/submodules/TelegramCore/ChatContextResultWidgetTests
             bazel-testlogs/submodules/Display/WindowKeyboardLayoutTests
             bazel-testlogs/Tests/ChatLifecycleHarness/ChatSendCompletionTests
             bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests

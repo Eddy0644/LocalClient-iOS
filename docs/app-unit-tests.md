@@ -36,7 +36,7 @@ simulator logs and stack samples accompany failures in `policy-failure-<suite>-<
 native runner diagnostics independently of its recorded `chat-lifecycle-proof-<run>` artifact.
 The bounded failure log includes InputUI, keyboard/TextInput services and InputUI's RunningBoard lifecycle; collection
 runs after the test, not as an in-flight observer.
-Separate Core filters retain separate results. This execution
+Hosted Core traffic and the hostless inline-result target retain separate results. This execution
 isolation follows pre-test startup failures, not a claim that memory pressure was proven to cause them. The instrumented
 same-machine attempt reached only host installation before its deadline, with empty app output and timeouts even in
 `ps` and simulator screenshot collection; it did not exercise the application's behavior.
@@ -46,6 +46,12 @@ Postbox type registry itself, so its round-trip checks do not depend on another 
 host has its own machine and simulator: sequential iPhone hosts also hit the startup watchdog after Core checks,
 while the independently hosted iPad geometry target passed. These startup failures contained no test assertions;
 neither target deadlines nor application behavior are changed to accommodate them.
+`//submodules/TelegramCore:ChatContextResultWidgetTests` contains the six unchanged inline-result model, codec and
+message-construction tests. They require no application or Darwin IPC and run through the native hostless runner,
+not a second launch of LocalSettingsHarness. In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204),
+all 11 traffic tests passed, but the subsequent hosted inline invocation exhausted its startup watchdog before any
+host launch or test case. Removing that unnecessary host avoids this orchestration path; it does not establish why
+Xcode was slow. Lifecycle/notification-dependent privacy tests remain in the hosted target, with unchanged assertions.
 `//submodules/TelegramStringFormatting:TelegramStringFormattingTests`, filtered to `PresenceActivityTests`, covers
 the resulting online window and refresh deadlines without constructing app strings.
 `//submodules/SettingsUI:SettingsUITests`, filtered to
@@ -161,6 +167,19 @@ APNs was absent and launch succeeded, but the TextView query still failed as des
 prove APNs caused the previous launch failures or the AX latency. Setup verifies both disabled and unloaded state,
 retains its evidence under `chat-lifecycle-proof-<run>/runtime`, and deletes the owned simulator afterward. This offline
 host is not push-delivery acceptance evidence.
+
+In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
+all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its
+first keyboard-absence waiter: the app captured the hierarchy in 0.39 seconds, computed an empty keyboard match at
+18:09:56.484, and replied at 18:10:00.894 after the five-second waiter had interrupted the query. Global video frame
+508 (PTS 175.400) shows the keyboard fully absent and all three composer tracks at rest, at least 0.743 seconds before
+the waiter began under the recording's request/ready clock bracket. The remaining engine assertions and the legacy
+case passed; this was not a fully passing UI target or physical-device acceptance.
+Absence checks now inspect the complete descendant hierarchy returned by a fresh public
+[`app.snapshot()`](https://developer.apple.com/documentation/xcuiautomation/xcuielementsnapshotproviding/snapshot%28%29)
+on each predicate evaluation, rather than performing an additional remote keyboard query. Snapshot errors fail the
+test, not count as keyboard absence. Both dismissal and navigation retain the same five-second deadline, physical
+gestures, geometry checks and draft assertions. The traversal runs on the main actor, as required by the snapshot API.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

@@ -14,6 +14,35 @@ final class ChatLifecycleUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: timeout), .completed, file: file, line: line)
     }
 
+    @MainActor
+    private func containsKeyboard(_ snapshot: XCUIElementSnapshot) -> Bool {
+        if snapshot.elementType == .keyboard {
+            return true
+        }
+        for child in snapshot.children {
+            if self.containsKeyboard(child) {
+                return true
+            }
+        }
+        return false
+    }
+
+    @MainActor
+    private func waitForKeyboardDismissal(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        // Inspect a fresh hierarchy, without remote query traversal after UIKit captured it.
+        let predicate = NSPredicate { _, _ in
+            do {
+                return !self.containsKeyboard(try app.snapshot())
+            } catch {
+                XCTFail("Unable to capture keyboard hierarchy: \(error)", file: file, line: line)
+                return false
+            }
+        }
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 5), .completed, file: file, line: line)
+    }
+
+    @MainActor
     private func exercise(engine: Bool) {
         let app = XCUIApplication()
         if engine { app.launchArguments = ["-engine"] }
@@ -23,7 +52,7 @@ final class ChatLifecycleUITests: XCTestCase {
         let state = app.staticTexts["lifecycle.state"]
         XCTAssertTrue(state.waitForExistence(timeout: 45))
         self.wait(state, "value CONTAINS %@", ["backend=\(backend)"])
-        // Snapshot-backed queries avoid firstMatch's incremental traversal of the keyboard hierarchy.
+        // Avoid firstMatch's incremental traversal of the keyboard hierarchy.
         let editor = app.textViews.element(boundBy: 0)
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         let restingY = editor.frame.minY
@@ -39,7 +68,7 @@ final class ChatLifecycleUITests: XCTestCase {
             app.typeText("Q")
             self.capture(app, "window-\(backend)-cycle\(cycle)-focused")
             app.buttons["lifecycle.dismiss"].press(forDuration: 0.2)
-            self.wait(keyboard, "exists == false", [])
+            self.waitForKeyboardDismissal(app)
             self.wait(state, "value CONTAINS %@", ["inputHeight=0\n"])
             XCTAssertEqual(editor.frame.minY, restingY, accuracy: 2)
             XCTAssertTrue(page.isHittable)
@@ -62,7 +91,7 @@ final class ChatLifecycleUITests: XCTestCase {
         app.buttons["lifecycle.leave"].press(forDuration: 0.2)
         let back = app.buttons["lifecycle.return"]
         XCTAssertTrue(back.waitForExistence(timeout: 5))
-        self.wait(keyboard, "exists == false", [])
+        self.waitForKeyboardDismissal(app)
         self.capture(app, "window-\(backend)-destination")
         back.press(forDuration: 0.2)
         XCTAssertTrue(page.waitForExistence(timeout: 5))
@@ -76,6 +105,8 @@ final class ChatLifecycleUITests: XCTestCase {
         self.capture(app, "window-\(backend)-returned-new-draft")
     }
 
+    @MainActor
     func testLegacyWindowKeyboardAndDelayedSend() { self.exercise(engine: false) }
+    @MainActor
     func testEngineWindowKeyboardAndDelayedSend() { self.exercise(engine: true) }
 }

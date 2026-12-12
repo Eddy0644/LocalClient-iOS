@@ -29,15 +29,6 @@ jobs:
           path: ${{ runner.temp }}/prebuilt-tests
       - name: Restore existing binaries
         run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz"
-      - name: Install pinned native touch driver
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/axe"
-          curl -fL https://github.com/cameroncooke/AXe/releases/download/v2.2.0/AXe-macOS-v2.2.0-universal.tar.gz -o "$RUNNER_TEMP/axe.tar.gz"
-          echo "456772eeec29cc3a4bcdf7f8fa46dfea39aa5e21350feea027e7e7c2f1c76922  $RUNNER_TEMP/axe.tar.gz" | shasum -a 256 -c -
-          tar -xzf "$RUNNER_TEMP/axe.tar.gz" -C "$RUNNER_TEMP/axe"
-          "$RUNNER_TEMP/axe/axe" touch --help
-          "$RUNNER_TEMP/axe/axe" describe-ui --help
       - name: Prepare owned simulator
         timeout-minutes: 10
         run: |
@@ -48,93 +39,43 @@ jobs:
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
           open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
-      - name: Observe one native press without XCTest or a debugger
+      - name: Capture both unchanged UI cases with postmortem-only diagnostics
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/keyboard-focus-proof"
           export OUT
           mkdir -p "$OUT"
-          xcrun simctl spawn "$CI_SIMULATOR_UDID" log stream --level info --style compact \
-            --predicate 'process CONTAINS[c] "keyboard" OR process CONTAINS[c] "TextInput" OR process == "runningboardd" OR process == "ReportCrash" OR eventMessage CONTAINS[c] "keyboard"' > "$OUT/keyboard-service.log" 2>&1 &
-          LOGGER=$!
           collect_diagnostics() {
             status=$?
-            kill "$LOGGER" 2>/dev/null || true
-            mkdir -p "$OUT/crash-reports"
-            if [ -d "$HOME/Library/Logs/DiagnosticReports" ]; then
-              find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -type f -name '*.ips' \
-                -exec cp '{}' "$OUT/crash-reports/" \; || true
-            fi
+            python3 -u - <<'PY'
+          import os
+          from pathlib import Path
+          import shutil
+          import subprocess
+
+          out = Path(os.environ["OUT"])
+          native = Path("bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests")
+          if native.exists():
+              shutil.copytree(native, out / "native-diagnostics", ignore=shutil.ignore_patterns("tmp", "test.outputs"))
+          predicate = 'process == "InputUI" OR process CONTAINS[c] "keyboard" OR process CONTAINS[c] "TextInput" OR process == "ChatLifecycleHarness" OR process == "runningboardd" OR process == "ReportCrash"'
+          with (out / "keyboard-service.log").open("w") as log:
+              try:
+                  result = subprocess.run(["xcrun", "simctl", "spawn", os.environ["CI_SIMULATOR_UDID"], "log", "show", "--last", "10m", "--style", "compact", "--predicate", predicate], stdout=log, stderr=subprocess.STDOUT, timeout=30)
+                  print("keyboard-service log exit", result.returncode, flush=True)
+              except subprocess.TimeoutExpired:
+                  print("keyboard-service log collection exceeded 30s; partial output preserved", flush=True)
+          crashes = Path.home() / "Library/Logs/DiagnosticReports"
+          (out / "crash-reports").mkdir()
+          for report in crashes.glob("*.ips"):
+              shutil.copy2(report, out / "crash-reports" / report.name)
+          PY
             exit "$status"
           }
           trap collect_diagnostics EXIT
-          printf '%s\n' 'Diagnostic only: same immutable engine app, one 200ms native press, no retry. Composer should rise with keyboard and remain above it for 10 seconds without further input. No XCTest startup or injected test session; no production state writes.' > "$OUT/diagnostic-invariants.log"
-          bash build-system/capture_local_settings.sh "$OUT" "$CI_SIMULATOR_UDID" -- python3 -u - <<'PY'
-          import hashlib
-          import json
-          import os
-          from pathlib import Path
-          import plistlib
-          import subprocess
-          import time
-
-          out = Path(os.environ["OUT"])
-          udid = os.environ["CI_SIMULATOR_UDID"]
-          axe = str(Path(os.environ["RUNNER_TEMP"]) / "axe/axe")
-
-          def run(*args, timeout=30):
-              print(time.time(), args, flush=True)
-              result = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
-              if result.stderr:
-                  print(result.stderr, flush=True)
-              result.check_returncode()
-              return result.stdout
-
-          root = Path("bazel-bin/Tests/ChatLifecycleHarness/ChatLifecycleUITests.runfiles")
-          archives = sorted(p for p in root.rglob("ChatLifecycleHarness.*") if p.suffix in (".zip", ".ipa"))
-          assert archives, "Missing immutable test-host archive"
-          hashes = {hashlib.file_digest(p.open("rb"), "sha256").hexdigest() for p in archives}
-          assert len(hashes) == 1, (archives, hashes)
-          print("Immutable native host:", archives, hashes, flush=True)
-          unpacked = Path(os.environ["RUNNER_TEMP"]) / "manual-host"
-          run("ditto", "-x", "-k", str(archives[0]), str(unpacked), timeout=60)
-          apps = list(unpacked.rglob("ChatLifecycleHarness.app"))
-          assert len(apps) == 1, apps
-          info = plistlib.loads((apps[0] / "Info.plist").read_bytes())
-          assert info["CFBundleSupportedPlatforms"] == ["iPhoneSimulator"], info
-          run("xcrun", "simctl", "install", udid, str(apps[0]), timeout=60)
-          run("xcrun", "simctl", "launch", "--stdout=" + str(out / "application.stdout"), "--stderr=" + str(out / "application.stderr"), udid, "org.eddy0644.ChatLifecycleHarness", "-engine")
-
-          def walk(value):
-              if isinstance(value, dict):
-                  yield value
-                  for child in value.values():
-                      yield from walk(child)
-              elif isinstance(value, list):
-                  for child in value:
-                      yield from walk(child)
-
-          deadline = time.monotonic() + 45
-          while True:
-              tree = run(axe, "describe-ui", "--udid", udid)
-              (out / "before.json").write_text(tree)
-              editors = [v for v in walk(json.loads(tree)) if v.get("type") == "TextView"]
-              if "backend=engine" in tree and editors:
-                  break
-              assert time.monotonic() < deadline, "Engine composer did not become ready"
-              time.sleep(0.2)
-          frame = editors[0]["frame"]
-          x, y = frame["x"] + frame["width"] * 0.25, frame["y"] + frame["height"] * 0.5
-          run("xcrun", "simctl", "io", udid, "screenshot", str(out / "before.png"))
-          print("ONE_NATIVE_PRESS", time.time(), frame, x, y, flush=True)
-          run(axe, "touch", "-x", str(x), "-y", str(y), "--down", "--up", "--delay", "0.2", "--udid", udid)
-          time.sleep(10)
-          run("xcrun", "simctl", "io", udid, "screenshot", str(out / "after-ten-seconds.png"))
-          (out / "after.json").write_text(run(axe, "describe-ui", "--udid", udid))
-          time.sleep(2)
-          run("xcrun", "simctl", "io", udid, "screenshot", str(out / "after-accessibility.png"))
-          print("DIAGNOSTIC_CAPTURE_FINISHED", time.time(), flush=True)
-          PY
+          UI_TEST_LOGS=bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests \
+            bash build-system/capture_local_settings.sh "$OUT" "$CI_SIMULATOR_UDID" -- \
+            python3 -u build-system/run_prebuilt_ios_test.py \
+            //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" --timeout=900
       - name: Release owned simulator
         if: always() && env.CI_SIMULATOR_UDID != ''
         run: |

@@ -179,11 +179,23 @@ first keyboard-absence waiter: the app captured the hierarchy in 0.39 seconds, c
 508 (PTS 175.400) shows the keyboard fully absent and all three composer tracks at rest, at least 0.743 seconds before
 the waiter began under the recording's request/ready clock bracket. The remaining engine assertions and the legacy
 case passed; this was not a fully passing UI target or physical-device acceptance.
-Absence checks now inspect the complete descendant hierarchy returned by a fresh public
+State and keyboard-absence checks now inspect the complete descendant hierarchy returned by a fresh public
 [`app.snapshot()`](https://developer.apple.com/documentation/xcuiautomation/xcuielementsnapshotproviding/snapshot%28%29)
-on each predicate evaluation, rather than performing an additional remote keyboard query. Snapshot errors fail the
-test, not count as keyboard absence. Both dismissal and navigation retain the same five-second deadline, physical
-gestures, geometry checks and draft assertions. The traversal runs on the main actor, as required by the snapshot API.
+on each predicate evaluation, rather than performing additional remote descendant queries. State lookup requires the
+`lifecycle.state` static text and a string value before evaluating the original predicate against that snapshot; a
+missing element/value cannot satisfy a negative predicate. Snapshot errors fail the test, not count as keyboard
+absence. All state and absence checks retain their five-second deadlines, physical gestures, geometry checks and draft
+assertions. The traversal runs on the main actor, as required by the snapshot API.
+
+In [run 49011679905](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49011679905), all 50 focused model/window
+tests and the engine UI case passed. The legacy case failed its first nonzero-input-height state waiter: the app
+captured its hierarchy in 0.24 seconds and logged `inputHeight=328` at 20:39:58.629, before the waiter expired at
+20:40:01.853, but the remote descendant query replied only at 20:40:14.111. This motivates applying the same local
+snapshot observation to all seven state predicates; it is not evidence of a production layout failure. All eight
+snapshot-based absence checks passed, but do not prove state-query performance at the earlier failed instant.
+The runner's startup retry rebooted the simulator before either UI case; recording contains only 12 SpringBoard
+frames (PTS 0–224.633 seconds) and ends before the tests. The 20 native screenshots corroborate later endpoints only,
+not the failed wait's deadline or any animation. This run supplies no new visual acceptance.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

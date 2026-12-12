@@ -197,6 +197,30 @@ The runner's startup retry rebooted the simulator before either UI case; recordi
 frames (PTS 0–224.633 seconds) and ends before the tests. The 20 native screenshots corroborate later endpoints only,
 not the failed wait's deadline or any animation. This run supplies no new visual acceptance.
 
+In [run 49024881179](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49024881179), all six targets compiled
+and all 50 focused model/window tests passed; the UI launcher exhausted its startup watchdog before executing cases.
+The unchanged prebuilt UI bundle subsequently passed both complete cases, including explicit application termination,
+in [run 49041480487](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49041480487): engine 97.725 seconds,
+legacy 71.954 seconds, with all 20 phase captures. Assertions, gestures and native deadlines were unchanged.
+This is not evidence that the intermittent host-service delays were fixed. In the preceding
+[diagnostic run 49038888819](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49038888819), all 30 state/absence
+predicate waits completed, but engine cleanup failed: Xcode received a SIGTERM death notice at 23:26:46.500,
+XCTest timed out at 23:26:58.897 while still reporting foreground state, and its not-running update arrived at
+23:27:00.657. The death-notice receipt is not the exact process-exit time. Legacy termination completed in 1.026 seconds.
+The later independent exit observer failed before arming because Python's `select.kqueue` does not support the
+context-manager protocol; it supplies no kernel-exit evidence. The temporary diagnostic workflow was removed.
+
+The earlier diagnostic recording contains both complete flows (3,878 frames, PTS 0–534.458 seconds). Across 16
+focus/dismiss windows the composer travels 308pt, with attachment/right-icon tracks aligned and the field edge
+within 1pt. Engine frames 933–939 (PTS 207.513–207.648) and legacy frames 3552–3558 (PTS 465.262–465.462) show
+accepted text clearing and the clock shortcut appearing without vertical displacement. Navigation destinations
+clear the keyboard, and NewDraft survives returning. Coverage remains bounded: engine's first cycle includes the
+OS swipe-typing introduction (frame 307, PTS 159.928), not three ordinary letter-keyboard cycles; the 243.334ms gap
+before engine return-focus frame 1116 (PTS 246.917), and sparse legacy first-focus frames, preclude an unconditional
+smoothness or native-spring claim. Keyboard loss with a retained composer at engine frame 1910 (PTS 309.983) is
+inside teardown, not an ordinary dismissal observation or proof the process remained alive. This remains simulator
+geometry/state evidence, not physical iOS 15 acceptance.
+
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 
 `//submodules/Postbox:PostboxTests` covers `SqliteValueBox` and individual Postbox tables directly against an in-memory

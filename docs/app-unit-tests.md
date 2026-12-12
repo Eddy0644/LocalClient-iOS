@@ -22,7 +22,8 @@ test can remove storage; draining Postbox or MediaBox does not drain that separa
 finish queued transactions and cancel remaining pending sends during teardown. Failed CI policy tests preserve raw xcresult directories as well as
 the test log and outputs archive, since a native crash can prevent the archive from being finalized.
 CI builds the focused targets first and exports their generated launchers and dereferenced runfiles. Separate fresh
-free macOS jobs for iPhone and iPad restore them and invoke the unmodified rules_apple launchers through `build-system/run_prebuilt_ios_test.py`.
+free macOS jobs for Core acceptance, iPhone window geometry, send completion, the recorded chat surface, and iPad
+window geometry restore them and invoke the unmodified rules_apple launchers through `build-system/run_prebuilt_ios_test.py`.
 No compiler or Bazel server runs on that test machine, and the retained artifact permits rerunning only the failed test
 job. All independent focused checks still run after a failure; any failure blocks the separate device archive job.
 This keeps compiler/server memory and post-build machine state separate from native test execution;
@@ -35,8 +36,10 @@ same-machine attempt reached only host installation before its deadline, with em
 `ps` and simulator screenshot collection; it did not exercise the application's behavior.
 The Display test host adopts the UIWindowScene lifecycle: iOS 27 otherwise traps before XCTest connects, in
 `UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`. The inline-result fixture initializes the production
-Postbox type registry itself, so its round-trip checks do not depend on another test class running first. The two
-device classes use separate machines rather than booting a cold iPad after all iPhone checks.
+Postbox type registry itself, so its round-trip checks do not depend on another test class running first. Each native
+host has its own machine and simulator: sequential iPhone hosts also hit the startup watchdog after Core checks,
+while the independently hosted iPad geometry target passed. These startup failures contained no test assertions;
+neither target deadlines nor application behavior are changed to accommodate them.
 `//submodules/TelegramStringFormatting:TelegramStringFormattingTests`, filtered to `PresenceActivityTests`, covers
 the resulting online window and refresh deadlines without constructing app strings.
 `//submodules/SettingsUI:SettingsUITests`, filtered to

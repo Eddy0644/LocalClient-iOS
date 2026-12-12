@@ -119,7 +119,11 @@ jobs:
   native_tests:
     needs: build_native_tests
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [core, window, completion, surface]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -158,7 +162,7 @@ jobs:
           open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
 
       - name: Check send acceptance
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'core' && steps.simulator.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -168,7 +172,7 @@ jobs:
             --output=bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/traffic 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check inline-result acceptance
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'core' && steps.simulator.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -178,7 +182,7 @@ jobs:
             --output=bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/inline 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check window keyboard geometry
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'window' && steps.simulator.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -186,7 +190,7 @@ jobs:
             //submodules/Display:WindowKeyboardLayoutTests "$CI_SIMULATOR_UDID" --timeout=300 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check send completion
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'completion' && steps.simulator.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -195,7 +199,7 @@ jobs:
 
       - name: Check window keyboard and delayed send surface
         id: chat_surface
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'surface' && steps.simulator.outcome == 'success' }}
         timeout-minutes: 20
         shell: bash
         run: |
@@ -227,7 +231,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: policy-failure-${{ github.run_number }}
+          name: policy-failure-${{ matrix.suite }}-${{ github.run_number }}
           path: |
             bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests
             bazel-testlogs/submodules/Display/WindowKeyboardLayoutTests

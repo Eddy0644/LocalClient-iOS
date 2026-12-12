@@ -1,0 +1,138 @@
+name: tg6 startup diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  observe_core_startup:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Select existing toolchain
+        run: |
+          XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          xcodebuild -version
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-tests-31
+          run-id: 48996174204
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/prebuilt-tests
+
+      - name: Restore unchanged native tests
+        run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz"
+
+      - name: Prepare owned simulator
+        timeout-minutes: 10
+        run: |
+          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+
+      - name: Observe startup without extending native deadlines
+        shell: bash
+        run: |
+          python3 -u - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          from datetime import datetime, timezone
+          from pathlib import Path
+          import os
+          import subprocess
+          import sys
+          import time
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "startup-proof"
+          root.mkdir()
+
+          def capture(directory, name, command):
+              with (directory / name).open("w") as log:
+                  print(datetime.now(timezone.utc).isoformat(), command, file=log, flush=True)
+                  try:
+                      result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=5)
+                      print("exit", result.returncode, file=log)
+                  except (OSError, subprocess.TimeoutExpired) as error:
+                      print(error, file=log)
+
+          def sample_processes(directory, name):
+              selector = ["-f", "/LocalSettingsHarness( |$)"] if name == "LocalSettingsHarness" else ["-x", name]
+              try:
+                  result = subprocess.run(["pgrep", *selector], capture_output=True, text=True, timeout=3)
+                  (directory / (name + "-pids.log")).write_text(result.stdout + result.stderr)
+                  for pid in result.stdout.split():
+                      if pid.isdecimal():
+                          capture(directory, f"sample-{pid}.log",
+                                  ["sample", pid, "1", "10", "-file", str(directory / f"sample-{pid}.txt")])
+              except (OSError, subprocess.TimeoutExpired) as error:
+                  (directory / (name + "-pids.log")).write_text(str(error))
+
+          status = 0
+          with ThreadPoolExecutor(max_workers=8) as observers:
+              for name, test_filter in (("traffic", "LocalPrivacyTrafficTests"),
+                                        ("inline", "ChatContextResultWidgetTests")):
+                  directory = root / name
+                  directory.mkdir()
+                  native = directory / "native"
+                  log_path = native / "test.log"
+                  command = [sys.executable, "-u", "build-system/run_prebuilt_ios_test.py",
+                             "//submodules/TelegramCore:LocalPrivacySettingsTests", os.environ["CI_SIMULATOR_UDID"],
+                             "--timeout=300", "--filter=" + test_filter, "--output=" + str(native)]
+                  with (directory / "runner.log").open("w") as log:
+                      process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+                      launch_started = None
+                      captured = set()
+                      while process.poll() is None:
+                          text = log_path.read_text(errors="replace") if log_path.exists() else ""
+                          now = time.monotonic()
+                          if launch_started is None and "Running test-without-building with device" in text:
+                              launch_started = now
+                          if launch_started is not None and "Test Suite '" not in text:
+                              for threshold in (120, 135):
+                                  if now - launch_started >= threshold and threshold not in captured:
+                                      captured.add(threshold)
+                                      sample_dir = directory / f"startup-{threshold}"
+                                      sample_dir.mkdir()
+                                      print(name, "startup capture", threshold, datetime.now(timezone.utc).isoformat(), flush=True)
+                                      observers.submit(capture, sample_dir, "processes.log", ["ps", "-axo", "pid,ppid,%cpu,rss,comm"])
+                                      observers.submit(capture, sample_dir, "memory.log", ["vm_stat"])
+                                      observers.submit(capture, sample_dir, "swap.log", ["sysctl", "hw.memsize", "vm.swapusage"])
+                                      for executable in ("xcodebuild", "testmanagerd", "diagnosticd", "apsd", "LocalSettingsHarness"):
+                                          observers.submit(sample_processes, sample_dir, executable)
+                          time.sleep(0.2)
+                      result = process.wait()
+                  print(name, "native exit", result, flush=True)
+                  if result != 0:
+                      status = 1
+          sys.exit(status)
+          PY
+
+      - name: Release owned simulator
+        if: always() && env.CI_SIMULATOR_UDID != ''
+        run: |
+          xcrun simctl shutdown "$CI_SIMULATOR_UDID" || true
+          xcrun simctl delete "$CI_SIMULATOR_UDID"
+
+      - name: Preserve native results and pre-kill samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: startup-proof-${{ github.run_id }}
+          path: ${{ runner.temp }}/startup-proof
+          if-no-files-found: error
+          retention-days: 7

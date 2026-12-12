@@ -236,6 +236,7 @@ jobs:
             bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests
             bazel-testlogs/submodules/Display/WindowKeyboardLayoutTests
             bazel-testlogs/Tests/ChatLifecycleHarness/ChatSendCompletionTests
+            bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests
           if-no-files-found: warn
           retention-days: 7
 

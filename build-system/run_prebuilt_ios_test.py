@@ -104,7 +104,9 @@ def main():
                 "screenshot", "--type=png", str(out / "device.png")])
         collect(out, "simulator.log", ["xcrun", "simctl", "spawn", args.udid, "log", "show",
                 "--last", "10m", "--style", "compact", "--predicate",
-                'process CONTAINS "Harness" OR process CONTAINS "TestHost" OR process == "testmanagerd"'])
+                'process CONTAINS "Harness" OR process CONTAINS "TestHost" OR process == "testmanagerd" '
+                'OR process == "InputUI" OR process CONTAINS[c] "keyboard" OR process CONTAINS[c] "TextInput" '
+                'OR (process == "runningboardd" AND eventMessage CONTAINS "com.apple.InputUI")'])
         for line in (out / "after-processes.log").read_text().splitlines()[1:]:
             fields = line.split(None, 4)
             if len(fields) != 5:

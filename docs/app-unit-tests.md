@@ -32,7 +32,11 @@ hostless XCTest because its state and codec tests need no application lifecycle.
 default 150-second startup watchdog. No assertion failure is retried.
 The wrapper supplies the Bazel runfiles/test-output environment and preserves native exit status.
 Timeouts terminate the launcher's process group, including surviving descendants. Memory/process snapshots, bounded
-simulator logs and stack samples accompany failures; separate Core filters retain separate results. This execution
+simulator logs and stack samples accompany failures in `policy-failure-<suite>-<run>`, including the chat surface's
+native runner diagnostics independently of its recorded `chat-lifecycle-proof-<run>` artifact.
+The bounded failure log includes InputUI, keyboard/TextInput services and InputUI's RunningBoard lifecycle; collection
+runs after the test, not as an in-flight observer.
+Separate Core filters retain separate results. This execution
 isolation follows pre-test startup failures, not a claim that memory pressure was proven to cause them. The instrumented
 same-machine attempt reached only host installation before its deadline, with empty app output and timeouts even in
 `ps` and simulator screenshot collection; it did not exercise the application's behavior.
@@ -132,6 +136,9 @@ native scheduled-message accessory. A new draft after returning remains intact. 
 in `chat-lifecycle-proof-<run>` for timing, separation and clipping, not only these settled assertions. The small
 screen consumes production container layouts and shared completion, but is not the full authenticated ChatControllerNode
 or actual photo/voice picker; caller integration remains covered by source paths and focused regressions.
+Two iOS 27 runs lost the engine keyboard after its first correct rise, before the next test action.
+[Both unchanged prebuilt UI cases subsequently passed](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48964443803)
+with post-test-only diagnostics. That pass does not establish the earlier failures' cause or verify a physical iOS 15 device.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

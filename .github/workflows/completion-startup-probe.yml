@@ -38,7 +38,7 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
-          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+          # Isolate Device Hub presentation from native application/test startup.
       - name: Sample before the unchanged test deadline
         env:
           STARTUP_TIMEOUT_SEC: '300'

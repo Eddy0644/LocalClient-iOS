@@ -1,4 +1,4 @@
-name: tg6 UI startup diagnostics
+name: tg6 UI lifecycle diagnostics
 permissions:
   contents: read
   actions: read
@@ -54,7 +54,7 @@ jobs:
             exit 1
           fi
         fi
-    - name: Observe startup without extending native deadlines
+    - name: Observe native startup and termination without changing deadlines
       shell: bash
       run: |
         python3 -u - <<'PY'
@@ -62,6 +62,9 @@ jobs:
         from datetime import datetime, timezone
         from pathlib import Path
         import os
+        import re
+        import select
+        import threading
         import subprocess
         import sys
         import time
@@ -90,33 +93,90 @@ jobs:
             except (OSError, subprocess.TimeoutExpired) as error:
                 (directory / (name + "-pids.log")).write_text(str(error))
 
+        def watch_app_exits(stop):
+            with select.kqueue() as queue, (root / "process-exit-events.log").open("w") as log:
+                seen = set()
+                next_discovery = 0.0
+                next_heartbeat = 0.0
+                while not stop.is_set():
+                    now = time.monotonic()
+                    if now >= next_heartbeat:
+                        print("heartbeat", datetime.now(timezone.utc).isoformat(), now, flush=True, file=log)
+                        next_heartbeat = now + 2.0
+                    if now >= next_discovery:
+                        next_discovery = now + 2.0
+                        try:
+                            result = subprocess.run(["pgrep", "-f", "/ChatLifecycleHarness( |$)"],
+                                                    capture_output=True, text=True, timeout=3)
+                            for value in result.stdout.split():
+                                if not value.isdecimal() or int(value) in seen:
+                                    continue
+                                pid = int(value)
+                                event = select.kevent(pid, filter=select.KQ_FILTER_PROC,
+                                                      flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                                                      fflags=select.KQ_NOTE_EXIT)
+                                try:
+                                    queue.control([event], 0, 0)
+                                    seen.add(pid)
+                                    print("armed", pid, datetime.now(timezone.utc).isoformat(), time.monotonic(), flush=True, file=log)
+                                except OSError as error:
+                                    print("arm error", pid, error, datetime.now(timezone.utc).isoformat(), time.monotonic(), flush=True, file=log)
+                        except (OSError, subprocess.TimeoutExpired) as error:
+                            print("discovery error", error, datetime.now(timezone.utc).isoformat(), time.monotonic(), flush=True, file=log)
+                    for event in queue.control(None, 16, 0.2):
+                        print("kernel exit observed", event.ident, "flags", event.fflags, "data", event.data,
+                              datetime.now(timezone.utc).isoformat(), time.monotonic(), flush=True, file=log)
+
         log_path = Path("bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests/test.log")
         command = ["bash", "-c", 'set -euo pipefail\nif xcrun simctl get_app_container "$CI_SIMULATOR_UDID" org.eddy0644.ChatLifecycleHarness app >/dev/null 2>&1; then\n  xcrun simctl uninstall "$CI_SIMULATOR_UDID" org.eddy0644.ChatLifecycleHarness\nfi\nUI_TEST_LOGS=bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests \\\n  bash build-system/capture_local_settings.sh "$RUNNER_TEMP/chat-lifecycle-proof" "$CI_SIMULATOR_UDID" -- \\\n  python3 -u build-system/run_prebuilt_ios_test.py \\\n  //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" --timeout=900 2>&1 | tee "$RUNNER_TEMP/build.log"\n']
-        with ThreadPoolExecutor(max_workers=10) as observers:
+        stop = threading.Event()
+        exit_observer = threading.Thread(target=watch_app_exits, args=(stop,), daemon=True)
+        exit_observer.start()
+        with ThreadPoolExecutor(max_workers=12) as observers:
+            def sample_boundary(name):
+                directory = root / name
+                directory.mkdir()
+                print("boundary capture", name, datetime.now(timezone.utc).isoformat(), time.monotonic(), flush=True)
+                observers.submit(capture, directory, "processes.log", ["ps", "-axo", "pid,ppid,%cpu,rss,comm"])
+                observers.submit(capture, directory, "memory.log", ["vm_stat"])
+                observers.submit(capture, directory, "swap.log", ["sysctl", "hw.memsize", "vm.swapusage"])
+                for executable in ("xcodebuild", "testmanagerd", "runningboardd", "diagnosticd", "apsd", "ChatLifecycleHarness", "ChatLifecycleUITests-Runner", "simctl"):
+                    observers.submit(sample_processes, directory, executable)
+
             with (root / "runner.log").open("w") as log:
                 process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
                 launch_started = None
-                captured = set()
-                while process.poll() is None:
-                    text = log_path.read_text(errors="replace") if log_path.exists() else ""
-                    now = time.monotonic()
-                    if launch_started is None and "Running test-without-building with device" in text:
-                        launch_started = now
-                        print("native startup observed", datetime.now(timezone.utc).isoformat(), flush=True)
-                    if launch_started is not None and "Test Suite '" not in text:
-                        for threshold in (120, 135):
-                            if now - launch_started >= threshold and threshold not in captured:
-                                captured.add(threshold)
-                                sample_dir = root / f"startup-{threshold}"
-                                sample_dir.mkdir()
-                                print("startup capture", threshold, datetime.now(timezone.utc).isoformat(), flush=True)
-                                observers.submit(capture, sample_dir, "processes.log", ["ps", "-axo", "pid,ppid,%cpu,rss,comm"])
-                                observers.submit(capture, sample_dir, "memory.log", ["vm_stat"])
-                                observers.submit(capture, sample_dir, "swap.log", ["sysctl", "hw.memsize", "vm.swapusage"])
-                                for executable in ("xcodebuild", "testmanagerd", "diagnosticd", "apsd", "ChatLifecycleHarness", "ChatLifecycleUITests-Runner", "simctl"):
-                                    observers.submit(sample_processes, sample_dir, executable)
-                    time.sleep(0.2)
-                status = process.wait()
+                captured_startup = set()
+                terminations = {}
+                try:
+                    while process.poll() is None:
+                        text = log_path.read_text(errors="replace") if log_path.exists() else ""
+                        now = time.monotonic()
+                        if launch_started is None and "Running test-without-building with device" in text:
+                            launch_started = now
+                            print("native startup observed", datetime.now(timezone.utc).isoformat(), flush=True)
+                        if launch_started is not None and "Test Suite '" not in text:
+                            for threshold in (120, 135):
+                                if now - launch_started >= threshold and threshold not in captured_startup:
+                                    captured_startup.add(threshold)
+                                    sample_boundary(f"startup-{threshold}")
+                        for match in re.finditer(r"Terminate org\.eddy0644\.ChatLifecycleHarness:(\d+)", text):
+                            pid = int(match.group(1))
+                            if pid not in terminations:
+                                terminations[pid] = (now, match.end(), set())
+                                print("termination observed", pid, datetime.now(timezone.utc).isoformat(), now, flush=True)
+                        for pid, (started, offset, captured) in terminations.items():
+                            if re.search(r"Test Case .* (?:passed|failed) \(", text[offset:]):
+                                continue
+                            for threshold in (5, 20, 40):
+                                if now - started >= threshold and threshold not in captured:
+                                    captured.add(threshold)
+                                    sample_boundary(f"termination-{pid}-{threshold}")
+                        time.sleep(0.2)
+                    status = process.wait()
+                finally:
+                    stop.set()
+                    exit_observer.join(timeout=4)
         print("native surface exit", status, flush=True)
         sys.exit(status)
         PY

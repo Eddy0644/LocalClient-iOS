@@ -45,13 +45,13 @@ jobs:
           xcrun simctl bootstatus "$DEVICE" -b
           open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
           ps -axo pid,ppid,%cpu,rss,comm > "$RUNNER_TEMP/runtime-proof/before-processes.log"
-          xcrun simctl spawn "$DEVICE" launchctl print system/com.apple.apsd > "$RUNNER_TEMP/runtime-proof/apsd-before.log"
+          xcrun simctl spawn "$DEVICE" launchctl print user/foreground/com.apple.apsd > "$RUNNER_TEMP/runtime-proof/apsd-before.log"
           # This host tests offline enqueueing, not APNs. Keep diagnosticd and all keyboard services running.
-          xcrun simctl spawn "$DEVICE" launchctl disable system/com.apple.apsd
-          xcrun simctl spawn "$DEVICE" launchctl bootout system/com.apple.apsd
-          xcrun simctl spawn "$DEVICE" launchctl print-disabled system > "$RUNNER_TEMP/runtime-proof/disabled-services.log"
-          grep -E '"com\.apple\.apsd"[[:space:]]*=>[[:space:]]*true' "$RUNNER_TEMP/runtime-proof/disabled-services.log"
-          if xcrun simctl spawn "$DEVICE" launchctl print system/com.apple.apsd > "$RUNNER_TEMP/runtime-proof/apsd-after.log" 2>&1; then
+          xcrun simctl spawn "$DEVICE" launchctl disable user/foreground/com.apple.apsd
+          xcrun simctl spawn "$DEVICE" launchctl bootout user/foreground/com.apple.apsd
+          xcrun simctl spawn "$DEVICE" launchctl print-disabled user/foreground > "$RUNNER_TEMP/runtime-proof/disabled-services.log"
+          grep -E '"com\.apple\.apsd"[[:space:]]*=>[[:space:]]*disabled' "$RUNNER_TEMP/runtime-proof/disabled-services.log"
+          if xcrun simctl spawn "$DEVICE" launchctl print user/foreground/com.apple.apsd > "$RUNNER_TEMP/runtime-proof/apsd-after.log" 2>&1; then
             echo 'APNs service is still loaded' >&2
             exit 1
           fi

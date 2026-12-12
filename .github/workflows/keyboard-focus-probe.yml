@@ -39,23 +39,25 @@ jobs:
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
           open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
-      - name: Capture real responder transitions without changing input
+      - name: Capture keyboard service lifecycle without a debugger
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/keyboard-focus-proof"
           mkdir -p "$OUT"
-          cat > "$RUNNER_TEMP/focus.lldb" <<'LLDB'
-          breakpoint set --name '-[TGIDObservingBlockTextView becomeFirstResponder]' --auto-continue true --command 'thread backtrace -c 32'
-          breakpoint set --name '-[TGIDObservingBlockTextView resignFirstResponder]' --auto-continue true --command 'thread backtrace -c 32'
-          process attach --name ChatLifecycleHarness --waitfor
-          continue
-          LLDB
-          xcrun lldb --batch --source "$RUNNER_TEMP/focus.lldb" > "$OUT/responder-stacks.log" 2>&1 &
-          DEBUGGER=$!
           xcrun simctl spawn "$CI_SIMULATOR_UDID" log stream --level debug --style compact \
-            --predicate 'process CONTAINS[c] "keyboard" OR process CONTAINS[c] "TextInput" OR eventMessage CONTAINS[c] "keyboard"' > "$OUT/keyboard-service.log" 2>&1 &
+            --predicate 'process CONTAINS[c] "keyboard" OR process CONTAINS[c] "TextInput" OR process == "runningboardd" OR process == "ReportCrash" OR eventMessage CONTAINS[c] "keyboard"' > "$OUT/keyboard-service.log" 2>&1 &
           LOGGER=$!
-          trap 'kill "$DEBUGGER" "$LOGGER" 2>/dev/null || true' EXIT
+          collect_diagnostics() {
+            status=$?
+            kill "$LOGGER" 2>/dev/null || true
+            mkdir -p "$OUT/crash-reports"
+            if [ -d "$HOME/Library/Logs/DiagnosticReports" ]; then
+              find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -type f -name '*.ips' \
+                -exec cp '{}' "$OUT/crash-reports/" \; || true
+            fi
+            exit "$status"
+          }
+          trap collect_diagnostics EXIT
           UI_TEST_LOGS=bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests \
             bash build-system/capture_local_settings.sh "$OUT" "$CI_SIMULATOR_UDID" -- \
             python3 -u build-system/run_prebuilt_ios_test.py \

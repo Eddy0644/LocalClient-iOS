@@ -139,6 +139,13 @@ or actual photo/voice picker; caller integration remains covered by source paths
 Two iOS 27 runs lost the engine keyboard after its first correct rise, before the next test action.
 [Both unchanged prebuilt UI cases subsequently passed](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48964443803)
 with post-test-only diagnostics. That pass does not establish the earlier failures' cause or verify a physical iOS 15 device.
+In [run 48966449534](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48966449534), the legacy destination
+absence assertion instead timed out during accessibility evaluation: InputUI reported the keyboard off-screen at
+12:55:59.411, and a complete destination snapshot at 12:56:01.409 contained no keyboard. The subsequent `firstMatch`
+query traversed accessibility nodes incrementally for about 19 seconds before returning no match, after the outer
+five-second waiter had interrupted it. Recorded frame 2500 (PTS 374.442 s) independently shows the keyboard-free
+destination. Keyboard queries therefore use an indexed result rather than `firstMatch`; gestures, absence assertions
+and their five-second deadlines are unchanged. This observation failure does not diagnose the earlier first-focus losses.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

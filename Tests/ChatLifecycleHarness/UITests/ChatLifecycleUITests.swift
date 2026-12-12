@@ -26,7 +26,8 @@ final class ChatLifecycleUITests: XCTestCase {
         let editor = app.textViews.firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         let restingY = editor.frame.minY
-        let keyboard = app.keyboards.firstMatch
+        // Absence checks must not use firstMatch's incremental accessibility traversal.
+        let keyboard = app.keyboards.element(boundBy: 0)
         let page = app.buttons["lifecycle.pageAction"]
         self.capture(app, "window-\(backend)-resting")
         for cycle in 1 ... 3 {

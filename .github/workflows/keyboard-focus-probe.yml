@@ -1,0 +1,75 @@
+name: Keyboard focus probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 10408738fc67e2813f2448838bee2703b77dbe8f
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Select toolchain
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48946629236
+          name: native-tests-28
+          path: ${{ runner.temp }}/prebuilt-tests
+      - name: Restore existing binaries
+        run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz"
+      - name: Prepare owned simulator
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          DEVICE=$(xcrun simctl create KeyboardFocusProbe com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+      - name: Capture real responder transitions without changing input
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/keyboard-focus-proof"
+          mkdir -p "$OUT"
+          cat > "$RUNNER_TEMP/focus.lldb" <<'LLDB'
+          breakpoint set --name '-[TGIDObservingBlockTextView becomeFirstResponder]' --auto-continue true --command 'thread backtrace -c 32'
+          breakpoint set --name '-[TGIDObservingBlockTextView resignFirstResponder]' --auto-continue true --command 'thread backtrace -c 32'
+          process attach --name ChatLifecycleHarness --waitfor
+          continue
+          LLDB
+          xcrun lldb --batch --source "$RUNNER_TEMP/focus.lldb" > "$OUT/responder-stacks.log" 2>&1 &
+          DEBUGGER=$!
+          xcrun simctl spawn "$CI_SIMULATOR_UDID" log stream --level debug --style compact \
+            --predicate 'process CONTAINS[c] "keyboard" OR process CONTAINS[c] "TextInput" OR eventMessage CONTAINS[c] "keyboard"' > "$OUT/keyboard-service.log" 2>&1 &
+          LOGGER=$!
+          trap 'kill "$DEBUGGER" "$LOGGER" 2>/dev/null || true' EXIT
+          UI_TEST_LOGS=bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests \
+            bash build-system/capture_local_settings.sh "$OUT" "$CI_SIMULATOR_UDID" -- \
+            python3 -u build-system/run_prebuilt_ios_test.py \
+            //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" --timeout=900 \
+            --filter=ChatLifecycleUITests/testEngineWindowKeyboardAndDelayedSend
+      - name: Release owned simulator
+        if: always() && env.CI_SIMULATOR_UDID != ''
+        run: |
+          xcrun simctl shutdown "$CI_SIMULATOR_UDID" || true
+          xcrun simctl delete "$CI_SIMULATOR_UDID" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: keyboard-focus-proof
+          path: ${{ runner.temp }}/keyboard-focus-proof
+          if-no-files-found: error
+          retention-days: 7

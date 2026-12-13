@@ -51,6 +51,7 @@ jobs:
           xcrun simctl runtime dyld_shared_cache update --all \
             2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-cache.log"
           xcrun simctl list runtimes -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/installed-runtimes.json"
+          xcrun simctl runtime list > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-before.log"
 
       - name: Prepare owned simulator
         timeout-minutes: 10
@@ -86,6 +87,35 @@ jobs:
             bash build-system/capture_local_settings.sh "$RUNNER_TEMP/chat-lifecycle-proof" "$CI_SIMULATOR_UDID" -- \
             python3 -u build-system/run_prebuilt_ios_test.py \
             //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" --timeout=900
+
+      - name: Preserve failed runtime lifecycle evidence
+        if: failure()
+        shell: bash
+        run: |
+          python3 -u - <<'PY'
+          import os
+          from pathlib import Path
+          import shutil
+          import sys
+          sys.path.insert(0, "build-system")
+          from run_prebuilt_ios_test import collect
+          out = Path(os.environ["RUNNER_TEMP"]) / "chat-lifecycle-proof/runtime"
+          out.mkdir(parents=True, exist_ok=True)
+          collect(out, "runtime-images-after.log", ["xcrun", "simctl", "runtime", "list"])
+          collect(out, "devices-after.json", ["xcrun", "simctl", "list", "devices", "-j"])
+          collect(out, "mounts-after.log", ["mount"])
+          collect(out, "memory-after.log", ["vm_stat"])
+          collect(out, "processes-after.log", ["ps", "-axo", "pid,ppid,%cpu,rss,command"])
+          predicate = 'process == "simdiskimaged" OR process == "cryptexd" OR process ENDSWITH "CoreSimulatorService" OR process BEGINSWITH "SimLaunchHost" OR process == "launchd_sim"'
+          collect(out, "host-runtime.log", ["log", "show", "--last", "15m", "--style", "compact", "--predicate", predicate])
+          for root, name in ((Path.home() / "Library/Logs/DiagnosticReports", "user-crashes"), (Path("/Library/Logs/DiagnosticReports"), "system-crashes")):
+              if root.is_dir():
+                  for report in root.glob("*.ips"):
+                      if report.name.startswith(("SimLaunchHost", "CoreSimulator", "simdiskimaged", "launchd_sim")):
+                          destination = out / name
+                          destination.mkdir(exist_ok=True)
+                          shutil.copy2(report, destination / report.name)
+          PY
 
       - name: Release owned simulator
         if: always() && env.CI_SIMULATOR_UDID != ''

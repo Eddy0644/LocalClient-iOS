@@ -196,6 +196,12 @@ No CPU admission sample or UI test ran. Installation now explicitly completes ru
 using Apple's documented `simctl runtime dyld_shared_cache update --all` command; output is preserved separately.
 An available installed runtime does not establish completed caches. This admission ordering is not evidence that
 caching caused the original boot or accessibility delays; native completion and the unchanged test still need proof.
+The cache-completed control [49077564017](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49077564017) reported
+usable caches, booted iOS 26.5/23F77 and read its running APNs service, then the next spawn failed with an unknown
+simulator session because the device was no longer booted. No UI assertion ran. The diagnostic retains runtime-image
+inventory before boot and, on failure before simulator teardown, bounded host runtime logs, mount/device/process
+state and relevant native crash reports. These distinguish a runtime mount/lifecycle failure from CPU saturation;
+the existing data does not establish why the device shut down. No automatic reboot or application retry is added.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

@@ -9,7 +9,7 @@ on:
         default: cpu-observation
         options:
           - cpu-observation
-          - matched-toolchain
+          - input-services
 
 permissions:
   actions: read
@@ -200,8 +200,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  native_toolchain:
-    if: inputs.experiment == 'matched-toolchain'
+  native_services:
+    if: inputs.experiment == 'input-services'
     runs-on: macos-26
     timeout-minutes: 30
     strategy:
@@ -209,7 +209,7 @@ jobs:
       matrix:
         suite: [core, surface]
     env:
-      EXECUTION_XCODE_VERSION: '27.1'
+      EXECUTION_XCODE_VERSION: '26.6'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -219,13 +219,16 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Select the prebuilt bundles' original toolchain
+      - name: Record and select the observed execution toolchain
         shell: bash
         run: |
           set -euo pipefail
+          RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
+          mkdir -p "$RUNTIME"
+          { sw_vers; uname -m; xcode-select -p; } | tee "$RUNTIME/toolchain-before.log"
           sudo xcode-select -s "/Applications/Xcode_${EXECUTION_XCODE_VERSION}.app/Contents/Developer"
-          xcodebuild -version
-          test -d "$(xcode-select -p)/../Applications/DeviceHub.app"
+          xcodebuild -version | tee "$RUNTIME/toolchain-selected.log"
+          test -d "$(xcode-select -p)/Applications/Simulator.app"
 
       - name: Disable host search indexing before restoring native runfiles
         shell: bash
@@ -265,7 +268,7 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
-          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+          open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$DEVICE"
           ps -axo pid,ppid,%cpu,rss,comm > "$RUNTIME/before-processes.log"
           if [ "${{ matrix.suite }}" = surface ]; then
             xcrun simctl spawn "$DEVICE" launchctl print user/foreground/com.apple.apsd > "$RUNTIME/apsd-before.log"
@@ -353,7 +356,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tg6-matched-toolchain-${{ matrix.suite }}-${{ github.run_number }}
+          name: tg6-native-services-${{ matrix.suite }}-${{ github.run_number }}
           path: |
             ${{ runner.temp }}/chat-lifecycle-proof
             bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests

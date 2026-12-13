@@ -236,6 +236,22 @@ the one-second cadence; the timer is invalidated on completion or timeout. No ob
 preflight outside the waiter. The five-second timeout, predicates, error handling, gestures, geometry checks and
 explicit application termination remain unchanged. This does not establish a fix for other host-service delays.
 
+Run 49045685858 compiled that observer and passed all 50 non-UI native cases. Its UI launcher exhausted all three
+existing 150-second startup attempts before any test case ran. In the last attempt, installing the test runner took
+51.720 seconds (02:21:43.806–02:22:35.526); the runner process was launched immediately before the startup deadline.
+This run therefore did not exercise the observer. The device build remained gated off.
+
+Diagnostic run 49056949476 reused the same compiled bundle. The legacy case passed all assertions in 61.794 seconds;
+the engine case failed on its first keyboard appearance. This time the keyboard really disappeared: video frame 303
+(original PTS 325.998) shows the keyboard and lifted composer with `inputHeight=328`; frame 409 (PTS 331.883) has no
+keyboard, and frame 413 (PTS 333.047) shows the composer back at rest with `inputHeight=0`. The simulator log at
+02:46:12.182 reports the active KeyboardArbiter client `timed out with 1 assertions remaining, disconnecting`, followed
+by connection invalidation and client deactivation. The application remained alive until the next case terminated it.
+This is not merely an accessibility observation false negative; the reason that system assertion expired is still
+unresolved. The diagnostic observer's global process-list queries repeatedly timed out and produced no pre-launch
+stack samples, so they supply neither a stack-based cause nor proof that observation overhead was harmless. The
+one-off diagnostic workflow has been removed; native deadlines and the canonical release gate remain unchanged.
+
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 
 `//submodules/Postbox:PostboxTests` covers `SqliteValueBox` and individual Postbox tables directly against an in-memory

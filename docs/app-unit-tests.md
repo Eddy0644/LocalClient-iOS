@@ -26,9 +26,10 @@ free macOS jobs for Core acceptance, iPhone window geometry, send completion, th
 window geometry restore them and invoke the unmodified rules_apple launchers through `build-system/run_prebuilt_ios_test.py`.
 No compiler or Bazel server runs on that test machine, and the retained artifact permits rerunning only the failed test
 job. All independent focused checks still run after a failure; any failure blocks the separate device archive job.
-Compilation and device packaging retain `versions.json`'s Xcode 27.1. Only the five fresh execution workers use
-`macos-26`, Xcode 26.6 and the preinstalled iOS 26.5 runtime; every prebuilt invocation selects that execution
-toolchain explicitly. Host search indexing is disabled and verified on `/` and `/System/Volumes/Data` before
+Compilation, device packaging and Core acceptance retain `versions.json`'s Xcode 27.1 on `xcode-27`; Core uses
+the preinstalled iOS 27.0 runtime. The four other fresh execution workers use `macos-26`, Xcode 26.6 and the
+preinstalled iOS 26.5 runtime; every prebuilt invocation selects its execution toolchain explicitly.
+Host search indexing is disabled and verified on `/` and `/System/Volumes/Data` before
 restoring the large runfiles tree, without deleting an index or modifying mounted simulator volumes. All 50 native
 cases and both recorded backend cases still gate the device archive. The temporary resource experiment's
 50%-idle criterion is not a release requirement or a claim of CPU headroom; its failed outcome remains preserved.
@@ -36,6 +37,12 @@ This keeps compiler/server memory and post-build machine state separate from nat
 it does not change XCTest filters or medium/large target deadlines (300/900 seconds). Send completion uses native
 hostless XCTest because its state and codec tests need no application lifecycle. Hosted targets retain the runner's
 default 150-second startup watchdog. No assertion failure is retried.
+Core's execution cohort follows [the unchanged-binary control 49127239852](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49127239852):
+all 11 hosted traffic cases and six hostless inline cases passed on Xcode 27.1 / iOS 27.0. Under Xcode 26.6 / iOS 26.5,
+both the formal run 49111704702 and diagnostic run 49125185166 exhausted startup without beginning a traffic case;
+the latter still passed both UI backends. This supports restoring only Core's previously successful execution
+environment, not a claim identifying the internal cause of Xcode's startup stall. No application, fixture, assertion,
+test selection or deadline changes accompany it; a fresh complete canonical run is still required for delivery.
 The wrapper supplies the Bazel runfiles/test-output environment and preserves native exit status.
 Timeouts terminate the launcher's process group, including surviving descendants. Memory/process snapshots, bounded
 simulator logs and stack samples accompany failures in `policy-failure-<suite>-<run>`, including the chat surface's

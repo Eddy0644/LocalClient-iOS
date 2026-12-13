@@ -116,25 +116,25 @@ jobs:
           out.mkdir(parents=True, exist_ok=True)
           collect(out, "processes-after.log", ["ps", "-axo", "pid,ppid,%cpu,rss,command"])
 
-          def guest_diagnosticd_pid(processes, udid):
+          def hot_guest_processes(processes, udid):
               if not udid:
-                  return None
+                  return []
               rows = []
               for line in processes.splitlines():
                   fields = line.split(None, 4)
                   if len(fields) == 5 and fields[0].isdigit() and fields[1].isdigit():
-                      rows.append((int(fields[0]), int(fields[1]), fields[4]))
-              roots = [pid for pid, _, command in rows if "launchd_sim" in command and f"/{udid.lower()}/" in command.lower()]
+                      rows.append((int(fields[0]), int(fields[1]), float(fields[2]), fields[4]))
+              roots = [pid for pid, _, _, command in rows if "launchd_sim" in command and f"/{udid.lower()}/" in command.lower()]
               if len(roots) != 1:
-                  return None
-              candidates = [pid for pid, parent, command in rows if parent == roots[0] and command.endswith("/RuntimeRoot/usr/libexec/diagnosticd")]
-              return candidates[0] if len(candidates) == 1 else None
+                  return []
+              candidates = [(pid, cpu, command) for pid, parent, cpu, command in rows if parent == roots[0] and "/RuntimeRoot/" in command]
+              return sorted(candidates, key=lambda row: row[1], reverse=True)[:3]
 
-          pid = guest_diagnosticd_pid((out / "processes-after.log").read_text(), os.environ.get("CI_SIMULATOR_UDID", ""))
-          (out / "guest-diagnosticd-selection.log").write_text(f"Owned guest diagnosticd PID: {pid}\n")
-          if pid is not None:
-              collect(out, "guest-diagnosticd-sample.log", ["sudo", "sample", str(pid), "3", "10", "-file", str(out / "guest-diagnosticd.sample.txt")])
-          collect(out, "system-spindump.log", ["sudo", "spindump", "-notarget", "3", "10", "-onlyRunnable", "-noBinary", "-noProcessingWhileSampling", "-noIPC", "-timelimit", "12", "-o", str(out / "system.spindump.txt")])
+          selected = hot_guest_processes((out / "processes-after.log").read_text(), os.environ.get("CI_SIMULATOR_UDID", ""))
+          (out / "hot-guest-selection.log").write_text("".join(f"PID={pid} CPU={cpu}% command={command}\n" for pid, cpu, command in selected))
+          for index, (pid, _, _) in enumerate(selected):
+              name = f"hot-guest-{index}"
+              collect(out, f"{name}-sample.log", ["sudo", "sample", str(pid), "3", "10", "-file", str(out / f"{name}.sample.txt")])
           collect(out, "runtime-images-after.log", ["xcrun", "simctl", "runtime", "list"])
           collect(out, "devices-after.json", ["xcrun", "simctl", "list", "devices", "-j"])
           collect(out, "mounts-after.log", ["mount"])
@@ -143,12 +143,6 @@ jobs:
           collect(out, "host-runtime.log", ["log", "show", "--last", "15m", "--style", "compact", "--predicate", predicate])
           inventory = out / "runtime-images-initial.json"
           started = inventory.stat().st_mtime if inventory.exists() else out.stat().st_mtime
-          for line in (out / "system-spindump.log").read_text().splitlines():
-              prefix = "spindump-stuck: Wrote stackshot to "
-              if line.startswith(prefix):
-                  raw = Path(line[len(prefix):])
-                  if raw.parent == Path("/var/tmp") and raw.name.startswith("spindump-stuck-stackshot.") and raw.is_file() and raw.stat().st_mtime >= started:
-                      shutil.copy2(raw, out / raw.name)
           for root, name in ((Path.home() / "Library/Logs/DiagnosticReports", "user-crashes"), (Path("/Library/Logs/DiagnosticReports"), "system-crashes")):
               if root.is_dir():
                   for report in root.glob("*.ips"):

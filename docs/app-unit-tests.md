@@ -311,9 +311,15 @@ therefore adds a three-second whole-system runnable-thread spindump, including k
 tool limit inside the existing bounded collector. No admission or test execution limit is extended.
 Run 49099557184 rejected admission (87 samples, at most 1.16% idle). Whole-system sampling completed, but report
 processing stalled and the tool exited on its time limit, leaving an empty text report. Its own diagnostic
-recommends `-noIPC`; the control now uses that non-IPC reporting mode and preserves any raw fallback stackshot
+recommends `-noIPC`; the following control used that non-IPC reporting mode and preserved any raw fallback stackshot
 whose exact path is emitted by this invocation and whose modification time belongs to this job. The previous
 empty report is not system-wide CPU evidence; the sampling and collector limits remain unchanged.
+Run 49100619817 also completed sampling but timed out producing its non-IPC report, without emitting a raw fallback.
+Its post-admission process snapshot instead shows Safari, Reminders and People widget extensions at 77.5%, 38.2%
+and 24.0% CPU respectively; this is a point observation, not proof of sustained causation. Failure capture now
+samples the three highest-CPU runtime processes parented by this job's UDID-matched `launchd_sim`, for three seconds
+each using the already working native `sample` command and its existing fifteen-second collector limit. This
+replaces the unsuccessful whole-system reporter; no service, admission, test assertion or execution limit changes.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

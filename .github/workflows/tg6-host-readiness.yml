@@ -47,6 +47,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/chat-lifecycle-proof/runtime"
           xcrun simctl runtime list -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-initial.json"
+          [ ! -e /private/var/run/com.apple.security.cryptexd/mnt/iOS_23F77 ]
           RUNTIME_DOWNLOAD="$RUNNER_TEMP/tg6-runtime-download"
           mkdir -p "$RUNTIME_DOWNLOAD"
           xcodebuild -downloadPlatform iOS -buildVersion 23F77 -architectureVariant arm64 -exportPath "$RUNTIME_DOWNLOAD" \
@@ -77,6 +78,22 @@ jobs:
           xcrun simctl runtime delete "$DUPLICATE_RUNTIME" \
             2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/duplicate-registration.log" || DELETE_STATUS=$?
           [ "$DELETE_STATUS" -eq 0 ] || [ "$DELETE_STATUS" -eq 30 ]
+          python3 - "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-registered.json" "$DUPLICATE_RUNTIME" <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+          image = json.loads(Path(sys.argv[1]).read_text())[sys.argv[2]]
+          assert image.get("build") == "23F77" and image.get("kind") == "Patchable Cryptex Disk Image", image
+          mount = image["mountPath"]
+          assert mount == "/private/var/run/com.apple.security.cryptexd/mnt/iOS_23F77", image
+          assert image.get("runtimeBundlePath") == str(Path(mount) / "Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime"), image
+          if os.path.ismount(mount):
+              subprocess.run(["sudo", "diskutil", "unmount", mount], check=True)
+          assert not os.path.ismount(mount), mount
+          print("Job-owned duplicate Cryptex mount is absent:", mount)
+          PY
           sudo launchctl kickstart -k system/com.apple.CoreSimulator.simdiskimaged
           sudo killall -9 com.apple.CoreSimulator.CoreSimulatorService
           xcrun simctl runtime dyld_shared_cache update com.apple.CoreSimulator.SimRuntime.iOS-26-5 \

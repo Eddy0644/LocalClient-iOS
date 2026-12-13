@@ -239,6 +239,12 @@ In [49085335744](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/490853
 completed, and the iOS 26.5 cache was usable, but `update --all` failed on the image's unrelated unavailable watchOS
 27.0 runtime before admission. Cache preparation now names only `com.apple.CoreSimulator.SimRuntime.iOS-26-5`;
 the pre-existing watchOS installation is not repaired, removed or treated as an iOS test dependency.
+In [49086558667](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49086558667), the scoped cache operation
+passed, but the selected-path guard rejected the still-mounted Cryptex runtime. Native inventories contained only
+the ready DMG; `mount` still showed a separate Cryptex volume, and host logs recorded failed Cryptex teardown before
+CoreSimulator loaded it again. The control now requires that mount path to be absent before installation and,
+after unregistering the job-owned duplicate, normally unmounts its exact recorded path if still mounted. It does not
+force unmount, remove asset files or touch pre-existing mounts; all selected-path and UI admission checks remain.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

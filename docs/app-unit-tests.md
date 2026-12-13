@@ -26,6 +26,12 @@ free macOS jobs for Core acceptance, iPhone window geometry, send completion, th
 window geometry restore them and invoke the unmodified rules_apple launchers through `build-system/run_prebuilt_ios_test.py`.
 No compiler or Bazel server runs on that test machine, and the retained artifact permits rerunning only the failed test
 job. All independent focused checks still run after a failure; any failure blocks the separate device archive job.
+Compilation and device packaging retain `versions.json`'s Xcode 27.1. Only the five fresh execution workers use
+`macos-26`, Xcode 26.6 and the preinstalled iOS 26.5 runtime; every prebuilt invocation selects that execution
+toolchain explicitly. Host search indexing is disabled and verified on `/` and `/System/Volumes/Data` before
+restoring the large runfiles tree, without deleting an index or modifying mounted simulator volumes. All 50 native
+cases and both recorded backend cases still gate the device archive. The temporary resource experiment's
+50%-idle criterion is not a release requirement or a claim of CPU headroom; its failed outcome remains preserved.
 This keeps compiler/server memory and post-build machine state separate from native test execution;
 it does not change XCTest filters or medium/large target deadlines (300/900 seconds). Send completion uses native
 hostless XCTest because its state and codec tests need no application lifecycle. Hosted targets retain the runner's
@@ -359,6 +365,20 @@ process caused the pressure. The native UI cases were not run. CPU observation i
 does not prevent collecting the unchanged UI cases, but is reasserted afterward so the experimental workflow still
 fails. This distinguishes a resource hypothesis from actual UI behavior without weakening either the diagnostic
 outcome or the canonical all-native-tests dependency. No additional simulator services are disabled.
+
+In [run 49108190450](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49108190450), the unchanged prebuilt
+engine and legacy cases both passed on the preinstalled 26.5 runtime, in 126.678 and 60.119 seconds. The resource
+observation still failed: only three of 79 samples reached 50% idle, never consecutively. The experimental workflow
+therefore remains failed; this is functional UI evidence, not proof of a settled or idle host. Both backends' complete
+recorded paths were reviewed using original `ffprobe` PTS: original frames 336–1275 for engine and 1374–2201 for
+legacy. Engine frames 969–970 (215.987–216.055 s) and legacy 1889–1890 (280.440–280.487 s) clear the accepted input
+and expose the scheduled accessory. The destinations are keyboard-free and returned NewDraft remains intact.
+The first engine focus shows the OS swipe-typing introduction, not three ordinary letter-keyboard cycles. Sampling
+is sparse, and engine return-focus frames 1124–1153 (227.847–228.473 s) show the composer rising before the keyboard
+is drawn: the paperclip reaches within 1 pt of rest at 228.155 s, while the first matched Q key is at 228.473 s.
+That separation and the failed resource observation preclude a uniform-smoothness, CPU-readiness or physical-iOS-15
+claim. The compatible environment is used for the original complete release checks, not to declare that experiment
+successful. Application sources, test assertions and deadlines, build SDK and minimum iOS version are unchanged.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

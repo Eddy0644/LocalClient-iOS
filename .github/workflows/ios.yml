@@ -120,8 +120,10 @@ jobs:
 
   native_tests:
     needs: build_native_tests
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 25
+    env:
+      EXECUTION_XCODE_VERSION: '26.6'
     strategy:
       fail-fast: false
       matrix:
@@ -137,9 +139,24 @@ jobs:
 
       - name: Select toolchain
         run: |
-          XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          sudo xcode-select -s "/Applications/Xcode_${EXECUTION_XCODE_VERSION}.app/Contents/Developer"
           xcodebuild -version
+          test -d "$(xcode-select -p)/Applications/Simulator.app"
+          xcrun simctl list runtimes
+
+      - name: Disable host search indexing before restoring native runfiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
+          mkdir -p "$RUNTIME"
+          for VOLUME in / /System/Volumes/Data; do
+            mdutil -s "$VOLUME" >> "$RUNTIME/spotlight-before.log"
+            sudo mdutil -i off "$VOLUME" | tee -a "$RUNTIME/spotlight-change.log"
+            STATUS=$(mdutil -s "$VOLUME")
+            printf '%s\n' "$STATUS" >> "$RUNTIME/spotlight-after.log"
+            grep -F 'Indexing disabled.' <<< "$STATUS"
+          done
 
       - uses: actions/download-artifact@v4
         with:
@@ -155,13 +172,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-5)
           echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
-          # Present the owned simulator in Device Hub for visual evidence.
-          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+          open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$DEVICE"
           if [ "${{ matrix.suite }}" = surface ]; then
             # The offline surface host does not exercise APNs. Keep logging and keyboard services running.
             RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
@@ -185,6 +201,7 @@ jobs:
           set -euo pipefail
           python3 -u build-system/run_prebuilt_ios_test.py \
             //submodules/TelegramCore:LocalPrivacySettingsTests "$CI_SIMULATOR_UDID" --timeout=300 \
+            --xcode-version="$EXECUTION_XCODE_VERSION" \
             --filter=LocalPrivacyTrafficTests \
             --output=bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/traffic 2>&1 | tee "$RUNNER_TEMP/build.log"
 
@@ -194,7 +211,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -u build-system/run_prebuilt_ios_test.py \
-            //submodules/TelegramCore:ChatContextResultWidgetTests "$CI_SIMULATOR_UDID" --timeout=300 2>&1 | tee "$RUNNER_TEMP/build.log"
+            //submodules/TelegramCore:ChatContextResultWidgetTests "$CI_SIMULATOR_UDID" --timeout=300 \
+            --xcode-version="$EXECUTION_XCODE_VERSION" 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check window keyboard geometry
         if: ${{ !cancelled() && matrix.suite == 'window' && steps.simulator.outcome == 'success' }}
@@ -202,7 +220,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -u build-system/run_prebuilt_ios_test.py \
-            //submodules/Display:WindowKeyboardLayoutTests "$CI_SIMULATOR_UDID" --timeout=300 2>&1 | tee "$RUNNER_TEMP/build.log"
+            //submodules/Display:WindowKeyboardLayoutTests "$CI_SIMULATOR_UDID" --timeout=300 \
+            --xcode-version="$EXECUTION_XCODE_VERSION" 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check send completion
         if: ${{ !cancelled() && matrix.suite == 'completion' && steps.simulator.outcome == 'success' }}
@@ -210,7 +229,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -u build-system/run_prebuilt_ios_test.py \
-            //Tests/ChatLifecycleHarness:ChatSendCompletionTests "$CI_SIMULATOR_UDID" --timeout=300 2>&1 | tee "$RUNNER_TEMP/build.log"
+            //Tests/ChatLifecycleHarness:ChatSendCompletionTests "$CI_SIMULATOR_UDID" --timeout=300 \
+            --xcode-version="$EXECUTION_XCODE_VERSION" 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check window keyboard and delayed send surface
         id: chat_surface
@@ -225,7 +245,8 @@ jobs:
           UI_TEST_LOGS=bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests \
             bash build-system/capture_local_settings.sh "$RUNNER_TEMP/chat-lifecycle-proof" "$CI_SIMULATOR_UDID" -- \
             python3 -u build-system/run_prebuilt_ios_test.py \
-            //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" --timeout=900 2>&1 | tee "$RUNNER_TEMP/build.log"
+            //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" --timeout=900 \
+            --xcode-version="$EXECUTION_XCODE_VERSION" 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Release settings simulator
         if: always() && env.CI_SIMULATOR_UDID != ''
@@ -259,8 +280,10 @@ jobs:
 
   native_ipad_tests:
     needs: build_native_tests
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 25
+    env:
+      EXECUTION_XCODE_VERSION: '26.6'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -272,9 +295,24 @@ jobs:
 
       - name: Select toolchain
         run: |
-          XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          sudo xcode-select -s "/Applications/Xcode_${EXECUTION_XCODE_VERSION}.app/Contents/Developer"
           xcodebuild -version
+          test -d "$(xcode-select -p)/Applications/Simulator.app"
+          xcrun simctl list runtimes
+
+      - name: Disable host search indexing before restoring native runfiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
+          mkdir -p "$RUNTIME"
+          for VOLUME in / /System/Volumes/Data; do
+            mdutil -s "$VOLUME" >> "$RUNTIME/spotlight-before.log"
+            sudo mdutil -i off "$VOLUME" | tee -a "$RUNTIME/spotlight-change.log"
+            STATUS=$(mdutil -s "$VOLUME")
+            printf '%s\n' "$STATUS" >> "$RUNTIME/spotlight-after.log"
+            grep -F 'Indexing disabled.' <<< "$STATUS"
+          done
 
       - uses: actions/download-artifact@v4
         with:
@@ -289,18 +327,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DEVICE=$(xcrun simctl create WindowKeyboardIPadCI com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3 com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+          DEVICE=$(xcrun simctl create WindowKeyboardIPadCI com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3 com.apple.CoreSimulator.SimRuntime.iOS-26-5)
           echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
-          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+          open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$DEVICE"
 
       - name: Check iPad window keyboard policy
         shell: bash
         run: |
           set -euo pipefail
           python3 -u build-system/run_prebuilt_ios_test.py \
-            //submodules/Display:WindowKeyboardLayoutIPadTests "$CI_SIMULATOR_UDID" --timeout=300 2>&1 | tee "$RUNNER_TEMP/build.log"
+            //submodules/Display:WindowKeyboardLayoutIPadTests "$CI_SIMULATOR_UDID" --timeout=300 \
+            --xcode-version="$EXECUTION_XCODE_VERSION" 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Release iPad simulator
         if: always() && env.CI_SIMULATOR_UDID != ''
@@ -313,7 +352,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ipad-policy-failure-${{ github.run_number }}
-          path: bazel-testlogs/submodules/Display/WindowKeyboardLayoutIPadTests
+          path: |
+            bazel-testlogs/submodules/Display/WindowKeyboardLayoutIPadTests
+            ${{ runner.temp }}/chat-lifecycle-proof/runtime
           if-no-files-found: warn
           retention-days: 7
 

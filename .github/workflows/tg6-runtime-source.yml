@@ -15,9 +15,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          aa -h
+          aea -h
           python3 - <<'PY'
           import base64
           import json
+          import urllib.error
           import urllib.request
           request = {
               "ClientVersion": 2,
@@ -25,13 +28,15 @@ jobs:
               "AssetType": "com.apple.MobileAsset.iOSSimulatorRuntime",
               "RequestedBuild": "23F77",
           }
-          response = urllib.request.urlopen(urllib.request.Request(
-              "https://gdmf.apple.com/v2/assets",
-              data=json.dumps(request).encode(),
-              headers={"Content-Type": "application/json"},
-          ), timeout=30).read().decode()
+          try:
+              response = urllib.request.urlopen(urllib.request.Request(
+                  "https://gdmf.apple.com/v2/assets",
+                  data=json.dumps(request).encode(),
+                  headers={"Content-Type": "application/json"},
+              ), timeout=30).read().decode()
+          except urllib.error.HTTPError as error:
+              print("Apple asset request failed:", error.code, error.read().decode(), flush=True)
+              raise
           payload = json.loads(base64.urlsafe_b64decode(response.split(".")[1] + "==="))
           print(json.dumps(payload, indent=2))
           PY
-          aa -h
-          aea -h

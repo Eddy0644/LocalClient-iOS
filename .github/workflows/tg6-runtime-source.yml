@@ -16,7 +16,7 @@ jobs:
         run: |
           set -euo pipefail
           aa -h
-          aea -h
+          aea decrypt -h
           python3 - <<'PY'
           import base64
           import json

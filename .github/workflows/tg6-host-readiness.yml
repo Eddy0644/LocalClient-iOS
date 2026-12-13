@@ -73,19 +73,23 @@ jobs:
           print(duplicates[0])
           PY
           )
+          DELETE_STATUS=0
           xcrun simctl runtime delete "$DUPLICATE_RUNTIME" \
-            2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/duplicate-registration.log"
+            2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/duplicate-registration.log" || DELETE_STATUS=$?
+          [ "$DELETE_STATUS" -eq 0 ] || [ "$DELETE_STATUS" -eq 30 ]
           sudo launchctl kickstart -k system/com.apple.CoreSimulator.simdiskimaged
           sudo killall -9 com.apple.CoreSimulator.CoreSimulatorService
           xcrun simctl runtime dyld_shared_cache update --all \
             2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-cache.log"
           xcrun simctl runtime list -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-before.json"
           xcrun simctl list runtimes -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/installed-runtimes.json"
-          python3 - "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-before.json" "$RUNNER_TEMP/chat-lifecycle-proof/runtime/installed-runtimes.json" <<'PY'
+          python3 - "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-before.json" "$RUNNER_TEMP/chat-lifecycle-proof/runtime/installed-runtimes.json" "$DUPLICATE_RUNTIME" <<'PY'
           import json
           import sys
           from pathlib import Path
           images = json.loads(Path(sys.argv[1]).read_text())
+          assert sys.argv[3] not in images, images
+          assert not any(image.get("build") == "23F77" and image.get("kind") != "Disk Image" for image in images.values()), images
           target = [image for image in images.values() if image.get("build") == "23F77" and image.get("state") == "Ready"]
           assert len(target) == 1, target
           assert target[0].get("kind") == "Disk Image", target

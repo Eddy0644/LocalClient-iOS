@@ -229,6 +229,12 @@ that build 23F77 was absent from the initial inventory and that the duplicate UU
 and inventories, unregisters that duplicate, restarts the disk-image daemon and CoreSimulatorService, prepares the
 cache, then checks the actual selected path. Pre-existing runtimes are untouched. This is runtime installation repair,
 not disk-space cleanup; local files, old IPAs, evidence, CPU admission and application assertions remain unchanged.
+In [49084424152](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49084424152), `simctl` removed the duplicate
+registration but exited 30 because it could not reclaim the MobileAsset files; the captured native inventory confirms
+the UUID is gone and the plain DMG remains ready. The installer now distinguishes that partial-success result from
+other failures: only exits 0 and 30 proceed, and admission requires both the removed UUID and every non-DMG 23F77
+registration to remain absent after restart, in addition to the unchanged selected-path checks. Reclaiming those files
+is not required; no scan/re-delete loop is used. That control never created a device or ran UI tests.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

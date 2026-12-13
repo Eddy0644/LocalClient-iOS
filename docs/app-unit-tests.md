@@ -309,6 +309,11 @@ a sustained logger busy loop during those three seconds. The sole retained recen
 extension's launch-time SIGTRAP; one crash does not explain the entire CPU window. The next post-rejection probe
 therefore adds a three-second whole-system runnable-thread spindump, including kernel stacks, with a twelve-second
 tool limit inside the existing bounded collector. No admission or test execution limit is extended.
+Run 49099557184 rejected admission (87 samples, at most 1.16% idle). Whole-system sampling completed, but report
+processing stalled and the tool exited on its time limit, leaving an empty text report. Its own diagnostic
+recommends `-noIPC`; the control now uses that non-IPC reporting mode and preserves any raw fallback stackshot
+whose exact path is emitted by this invocation and whose modification time belongs to this job. The previous
+empty report is not system-wide CPU evidence; the sampling and collector limits remain unchanged.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

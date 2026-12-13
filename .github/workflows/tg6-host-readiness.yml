@@ -134,7 +134,7 @@ jobs:
           (out / "guest-diagnosticd-selection.log").write_text(f"Owned guest diagnosticd PID: {pid}\n")
           if pid is not None:
               collect(out, "guest-diagnosticd-sample.log", ["sudo", "sample", str(pid), "3", "10", "-file", str(out / "guest-diagnosticd.sample.txt")])
-          collect(out, "system-spindump.log", ["sudo", "spindump", "-notarget", "3", "10", "-onlyRunnable", "-noBinary", "-noProcessingWhileSampling", "-timelimit", "12", "-o", str(out / "system.spindump.txt")])
+          collect(out, "system-spindump.log", ["sudo", "spindump", "-notarget", "3", "10", "-onlyRunnable", "-noBinary", "-noProcessingWhileSampling", "-noIPC", "-timelimit", "12", "-o", str(out / "system.spindump.txt")])
           collect(out, "runtime-images-after.log", ["xcrun", "simctl", "runtime", "list"])
           collect(out, "devices-after.json", ["xcrun", "simctl", "list", "devices", "-j"])
           collect(out, "mounts-after.log", ["mount"])
@@ -143,6 +143,12 @@ jobs:
           collect(out, "host-runtime.log", ["log", "show", "--last", "15m", "--style", "compact", "--predicate", predicate])
           inventory = out / "runtime-images-initial.json"
           started = inventory.stat().st_mtime if inventory.exists() else out.stat().st_mtime
+          for line in (out / "system-spindump.log").read_text().splitlines():
+              prefix = "spindump-stuck: Wrote stackshot to "
+              if line.startswith(prefix):
+                  raw = Path(line[len(prefix):])
+                  if raw.parent == Path("/var/tmp") and raw.name.startswith("spindump-stuck-stackshot.") and raw.is_file() and raw.stat().st_mtime >= started:
+                      shutil.copy2(raw, out / raw.name)
           for root, name in ((Path.home() / "Library/Logs/DiagnosticReports", "user-crashes"), (Path("/Library/Logs/DiagnosticReports"), "system-crashes")):
               if root.is_dir():
                   for report in root.glob("*.ips"):

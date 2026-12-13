@@ -352,6 +352,14 @@ The control therefore returns to the already observed macOS 26/Xcode 26.6/iOS 26
 indexing setup that was absent from run 49094531385. The unchanged CPU admission, complete engine and legacy cases,
 recording, deadlines and canonical release gate remain required. No application or test source changes are made.
 
+Run 49106738352 verified indexing disabled on both host volumes and retained the owned 26.5 simulator, but failed
+the CPU observation: only three of 84 samples reached 50% idle, never consecutively. The captured VM statistics
+show 2.08 GiB occupied by the compressor and cumulative swap activity; these observations do not establish which
+process caused the pressure. The native UI cases were not run. CPU observation is now a separate step: its failure
+does not prevent collecting the unchanged UI cases, but is reasserted afterward so the experimental workflow still
+fails. This distinguishes a resource hypothesis from actual UI behavior without weakening either the diagnostic
+outcome or the canonical all-native-tests dependency. No additional simulator services are disabled.
+
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its
 first keyboard-absence waiter: the app captured the hierarchy in 0.39 seconds, computed an empty keyboard match at

@@ -103,7 +103,12 @@ jobs:
             echo 'APNs service is still loaded' >&2
             exit 1
           fi
-          python3 -u build-system/wait_for_simulator_idle.py "$RUNTIME/host-readiness.log"
+
+      - name: Observe host CPU admission
+        id: host_readiness
+        continue-on-error: true
+        shell: bash
+        run: python3 -u build-system/wait_for_simulator_idle.py "$RUNNER_TEMP/chat-lifecycle-proof/runtime/host-readiness.log"
 
       - name: Record unchanged UI assertions
         timeout-minutes: 20
@@ -115,6 +120,12 @@ jobs:
             python3 -u build-system/run_prebuilt_ios_test.py \
             //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" \
             --xcode-version="$EXECUTION_XCODE_VERSION" --timeout=900
+
+      - name: Require successful CPU admission observation
+        if: ${{ !cancelled() && steps.host_readiness.outcome == 'failure' }}
+        run: |
+          echo '::error::CPU admission observation failed; the UI result does not establish a settled host.'
+          exit 1
 
       - name: Preserve failed runtime lifecycle evidence
         if: failure()

@@ -178,6 +178,10 @@ application-root query inside `app.snapshot()`, before the full testmanagerd sna
 the keyboard absent and composer at rest at least 4.739 seconds before the first nominal deadline. No new frame was
 encoded between PTS 264.040000 and 309.413333, so this does not establish continuous rendering during those waits.
 The one-off `TG6 host readiness observation` workflow reuses the unchanged run-35 bundles and assertion deadlines.
+Its current execution-only control uses the free `macos-26` image, preinstalled iOS 26.5 (23F77) and Xcode 26.6.
+The bundles were compiled with Xcode 27.1; `run_prebuilt_ios_test.py --xcode-version` explicitly selects the execution
+toolchain without rewriting `versions.json` or build provenance. Cross-Xcode execution is unverified until native
+execution succeeds. Omitting the option retains the repository's build version, including every canonical job.
 It measures host CPU with deltas of macOS `HOST_CPU_LOAD_INFO` counters, requiring three consecutive samples with at least 50%
 idle CPU within a separate 180-second setup deadline. Missing measurements or persistent load fail setup; no test is
 retried or marked passed. Raw tick snapshots and derived idle fractions remain in the evidence artifact. This isolates a cold-boot load hypothesis;
@@ -259,13 +263,23 @@ bytes passed SHA-256 verification, but `aa extract` returned no DMG. Authenticat
 segment showed a `TYP=M` metadata-operation wrapper (`YOP`, `main`, `pbzx`), not ordinary file entries. The control now
 uses the native asset extractor (`aa patch`) with an empty source directory and preserves its log and extracted-file
 inventory; this path still requires native execution proof before any canonical environment change.
-The control invokes `build-system/install_ios_simulator_runtime.sh`; eventual iPhone/iPad provisioning must share
-that script rather than duplicate the asset download, extraction and strict runtime-selection checks.
+The earlier direct-import control invoked `build-system/install_ios_simulator_runtime.sh`. If that provisioning path
+is adopted, iPhone/iPad jobs must share it rather than duplicate download, extraction and runtime-selection checks.
 In [run 49090880673](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49090880673), native `aa patch`, import,
 scoped caching and strict sole-ready-DMG/path selection all passed. The device booted and no `23F77` Cryptex returned.
 Setup instead failed when `top` itself exceeded 15 seconds after seven completed samples showed only 0–6.94% idle CPU;
 the 180-second window had not expired. Sampling now uses direct kernel counters rather than enumerating processes,
 with the same interval, 50% threshold, three-sample requirement and 180-second limit. No UI test ran in that control.
+In [run 49092571154](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49092571154), direct import and the
+sole-ready-DMG/path guard passed again, but the runtime was unmounted during first boot. At 09:37:34–09:37:40 the
+same `simdiskimaged` thread failed to unmount the baseline watchOS runtime. At 09:37:40.143 SimLaunchHost received
+an unmount request for `/Library/Developer/CoreSimulator/Volumes/iOS_23F77`. CoreSimulator shut down the owned iPhone
+because its runtime paths were on that volume, and `simctl spawn` failed with SimError 405. The Mach CPU sampler
+and both UI cases never ran. The artifact contains no recreated target-build Cryptex registration. Thus avoiding
+the target's MobileAsset registration does not isolate it from this host's other runtime lifecycle operations.
+[Runner image issue 14946](https://github.com/actions/runner-images/issues/14946) reports cross-runtime unmounts
+on the same image version; the precise BSD-device mistake is not established by this artifact. The new macOS 26
+control avoids this image without deleting assets, disabling host services, retrying tests or changing IPA gates.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

@@ -13,8 +13,10 @@ concurrency:
 
 jobs:
   surface:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 30
+    env:
+      EXECUTION_XCODE_VERSION: '26.6'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,8 +28,7 @@ jobs:
 
       - name: Select toolchain
         run: |
-          XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          sudo xcode-select -s "/Applications/Xcode_${EXECUTION_XCODE_VERSION}.app/Contents/Developer"
           xcodebuild -version
 
       - uses: actions/download-artifact@v4
@@ -40,10 +41,29 @@ jobs:
       - name: Restore unchanged prebuilt native tests
         run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz"
 
-      - name: Install official lower-footprint runtime
-        timeout-minutes: 15
+      - name: Verify preinstalled runtime
         shell: bash
-        run: bash build-system/install_ios_simulator_runtime.sh
+        run: |
+          set -euo pipefail
+          RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
+          mkdir -p "$RUNTIME"
+          xcrun simctl runtime list -j > "$RUNTIME/runtime-images-initial.json"
+          xcrun simctl list runtimes -j > "$RUNTIME/installed-runtimes.json"
+          python3 - "$RUNTIME" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          proof = Path(sys.argv[1])
+          images = json.loads((proof / "runtime-images-initial.json").read_text())
+          ready = [image for image in images.values() if image.get("build") == "23F77" and image.get("state") == "Ready"]
+          assert len(ready) == 1, ready
+          runtimes = json.loads((proof / "installed-runtimes.json").read_text())["runtimes"]
+          selected = [runtime for runtime in runtimes if runtime.get("identifier") == "com.apple.CoreSimulator.SimRuntime.iOS-26-5"]
+          assert len(selected) == 1, selected
+          assert selected[0].get("isAvailable") and selected[0].get("buildversion") == "23F77", selected
+          assert selected[0].get("bundlePath") == ready[0]["runtimeBundlePath"], (selected, ready)
+          print("Using the preinstalled, sole ready iOS 26.5 runtime:", selected[0])
+          PY
 
       - name: Prepare owned simulator
         timeout-minutes: 10
@@ -55,7 +75,7 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
-          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+          open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$DEVICE"
           RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
           mkdir -p "$RUNTIME"
           ps -axo pid,ppid,%cpu,rss,comm > "$RUNTIME/before-processes.log"
@@ -78,7 +98,8 @@ jobs:
           UI_TEST_LOGS=bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests \
             bash build-system/capture_local_settings.sh "$RUNNER_TEMP/chat-lifecycle-proof" "$CI_SIMULATOR_UDID" -- \
             python3 -u build-system/run_prebuilt_ios_test.py \
-            //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" --timeout=900
+            //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" \
+            --xcode-version="$EXECUTION_XCODE_VERSION" --timeout=900
 
       - name: Preserve failed runtime lifecycle evidence
         if: failure()

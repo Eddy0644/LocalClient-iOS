@@ -59,6 +59,7 @@ def main():
     parser.add_argument("--timeout", required=True, type=int)
     parser.add_argument("--filter", default="")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--xcode-version", help="Execution toolchain; defaults to the repository build version")
     args = parser.parse_args()
     workspace = Path.cwd()
     relative = args.target.removeprefix("//").replace(":", "/")
@@ -86,7 +87,7 @@ def main():
         "TEST_PREMATURE_EXIT_FILE": str(out / "premature_exit"),
         "XML_OUTPUT_FILE": str(out / "test.xml"),
         "TESTBRIDGE_TEST_ONLY": args.filter,
-        "XCODE_VERSION_OVERRIDE": json.loads((workspace / "versions.json").read_text())["xcode"],
+        "XCODE_VERSION_OVERRIDE": args.xcode_version or json.loads((workspace / "versions.json").read_text())["xcode"],
     })
     snapshot(out, "before")
     status = run_command(

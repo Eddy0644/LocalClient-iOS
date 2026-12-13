@@ -50,62 +50,79 @@ jobs:
           [ ! -e /private/var/run/com.apple.security.cryptexd/mnt/iOS_23F77 ]
           RUNTIME_DOWNLOAD="$RUNNER_TEMP/tg6-runtime-download"
           mkdir -p "$RUNTIME_DOWNLOAD"
-          xcodebuild -downloadPlatform iOS -buildVersion 23F77 -architectureVariant arm64 -exportPath "$RUNTIME_DOWNLOAD" \
-            2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-install.log"
-          find "$RUNTIME_DOWNLOAD" -type f -print > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-export-files.log"
-          images=()
-          while IFS= read -r -d '' image; do
-            images+=("$image")
-          done < <(find "$RUNTIME_DOWNLOAD" -type f -name '*.dmg' -size +100M -print0)
-          [ "${#images[@]}" -eq 1 ]
-          shasum -a 256 "${images[0]}" > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-download.sha256"
-          xcrun simctl runtime add "${images[0]}" \
-            2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-registration.log"
-          xcrun simctl runtime list -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-registered.json"
-          DUPLICATE_RUNTIME=$(python3 - "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-initial.json" "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-registered.json" <<'PY'
+          python3 - "$RUNNER_TEMP/chat-lifecycle-proof/runtime" "$RUNTIME_DOWNLOAD" <<'PY'
+          import base64
+          import hashlib
           import json
-          import sys
-          from pathlib import Path
-          initial = json.loads(Path(sys.argv[1]).read_text())
-          registered = json.loads(Path(sys.argv[2]).read_text())
-          assert not any(image.get("build") == "23F77" for image in initial.values()), initial
-          duplicates = [identifier for identifier, image in registered.items() if image.get("build") == "23F77" and image.get("kind") == "Patchable Cryptex Disk Image"]
-          assert len(duplicates) == 1 and duplicates[0] not in initial, duplicates
-          print(duplicates[0])
-          PY
-          )
-          DELETE_STATUS=0
-          xcrun simctl runtime delete "$DUPLICATE_RUNTIME" \
-            2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/duplicate-registration.log" || DELETE_STATUS=$?
-          [ "$DELETE_STATUS" -eq 0 ] || [ "$DELETE_STATUS" -eq 30 ]
-          python3 - "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-registered.json" "$DUPLICATE_RUNTIME" <<'PY'
-          import json
-          import os
+          import ssl
           import subprocess
           import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
           from pathlib import Path
-          image = json.loads(Path(sys.argv[1]).read_text())[sys.argv[2]]
-          assert image.get("build") == "23F77" and image.get("kind") == "Patchable Cryptex Disk Image", image
-          mount = image["mountPath"]
-          assert mount == "/private/var/run/com.apple.security.cryptexd/mnt/iOS_23F77", image
-          assert image.get("runtimeBundlePath") == str(Path(mount) / "Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime"), image
-          if os.path.ismount(mount):
-              subprocess.run(["sudo", "diskutil", "unmount", mount], check=True)
-          assert not os.path.ismount(mount), mount
-          print("Job-owned duplicate Cryptex mount is absent:", mount)
+          proof, download = map(Path, sys.argv[1:])
+          initial = json.loads((proof / "runtime-images-initial.json").read_text())
+          assert not any(image.get("build") == "23F77" for image in initial.values()), initial
+          root = urllib.request.urlopen("https://www.apple.com/appleca/AppleIncRootCertificate.cer", timeout=30).read()
+          assert hashlib.sha256(root).hexdigest() == "b0b1730ecbc7ff4505142c49f1295e6eda6bcaed7e2c68c5be91b5a11001f024"
+          tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+          tls.load_verify_locations(cadata=ssl.DER_cert_to_PEM_cert(root))
+          request = {
+              "ClientVersion": 2,
+              "AssetAudience": "02d8e57e-dd1c-4090-aa50-b4ed2aef0062",
+              "AssetType": "com.apple.MobileAsset.iOSSimulatorRuntime",
+              "RequestedBuild": "23F77",
+          }
+          try:
+              response = urllib.request.urlopen(urllib.request.Request(
+                  "https://gdmf.apple.com/v2/assets", data=json.dumps(request).encode(),
+                  headers={"Content-Type": "application/json"},
+              ), context=tls, timeout=30).read().decode()
+          except urllib.error.HTTPError as error:
+              print("Apple asset request failed:", error.code, error.read().decode(), flush=True)
+              raise
+          metadata = json.loads(base64.urlsafe_b64decode(response.split(".")[1] + "==="))
+          assets = [asset for asset in metadata["Assets"] if asset.get("Build") == "23F77" and asset.get("Architectures") == ["arm64"]]
+          assert len(assets) == 1, assets
+          asset = assets[0]
+          assert asset.get("SimulatorVersion") == "26.5" and asset.get("_CompressionAlgorithm") == "AppleArchive", asset
+          (proof / "runtime-asset.json").write_text(json.dumps(asset, indent=2))
+          url = urllib.parse.urljoin(asset["__BaseURL"], asset["__RelativePath"])
+          parsed = urllib.parse.urlsplit(url)
+          assert parsed.scheme == "https" and parsed.hostname == "updates.cdn-apple.com", url
+          archive = download / "runtime.aar"
+          digest = hashlib.sha256()
+          total = 0
+          print("Downloading exact arm64 runtime asset:", url, flush=True)
+          with urllib.request.urlopen(url, timeout=60) as source, archive.open("xb") as output:
+              while chunk := source.read(1024 * 1024):
+                  output.write(chunk)
+                  digest.update(chunk)
+                  total += len(chunk)
+          assert total == asset["_DownloadSize"], (total, asset["_DownloadSize"])
+          assert digest.digest() == base64.b64decode(asset["_Measurement-SHA256"]), digest.hexdigest()
+          (proof / "runtime-download.sha256").write_text(f"{digest.hexdigest()}  {archive.name}\n")
+          print("Verified runtime asset:", total, digest.hexdigest(), flush=True)
+          extracted = download / "extracted"
+          extracted.mkdir()
+          subprocess.run(["aa", "extract", "-i", str(archive), "-d", str(extracted), "-key-value", "base64:" + asset["ArchiveDecryptionKey"]], check=True)
+          images = list(extracted.rglob("*.dmg"))
+          assert len(images) == 1, images
+          (proof / "runtime-image-path.txt").write_text(str(images[0]) + "\n")
           PY
-          sudo launchctl kickstart -k system/com.apple.CoreSimulator.simdiskimaged
-          sudo killall -9 com.apple.CoreSimulator.CoreSimulatorService
+          IFS= read -r RUNTIME_IMAGE < "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-image-path.txt"
+          xcrun simctl runtime add "$RUNTIME_IMAGE" \
+            2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-registration.log"
           xcrun simctl runtime dyld_shared_cache update com.apple.CoreSimulator.SimRuntime.iOS-26-5 \
             2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-cache.log"
           xcrun simctl runtime list -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-before.json"
           xcrun simctl list runtimes -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/installed-runtimes.json"
-          python3 - "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-before.json" "$RUNNER_TEMP/chat-lifecycle-proof/runtime/installed-runtimes.json" "$DUPLICATE_RUNTIME" <<'PY'
+          python3 - "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-before.json" "$RUNNER_TEMP/chat-lifecycle-proof/runtime/installed-runtimes.json" <<'PY'
           import json
           import sys
           from pathlib import Path
           images = json.loads(Path(sys.argv[1]).read_text())
-          assert sys.argv[3] not in images, images
           assert not any(image.get("build") == "23F77" and image.get("kind") != "Disk Image" for image in images.values()), images
           target = [image for image in images.values() if image.get("build") == "23F77" and image.get("state") == "Ready"]
           assert len(target) == 1, target

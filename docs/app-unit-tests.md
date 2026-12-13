@@ -249,6 +249,11 @@ In [49087827356](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/490878
 but the daemon restart registered new Cryptex UUIDs from the downloaded MobileAsset and displaced the ready DMG
 again. No simulator or UI test ran. A separate metadata-only control queries Apple's exact-build asset catalog to
 investigate downloading the image without registering a MobileAsset; it is not an IPA acceptance gate.
+The metadata-only control is now retired. A direct query verified with Apple's official root certificate returned
+the exact `23F77` arm64 asset, including its SHA-256 and archive key. The runtime control now downloads that asset
+directly, checks its size and SHA-256, extracts it with native `aa`, and imports the sole DMG with `simctl runtime add`.
+It no longer invokes `xcodebuild -downloadPlatform`, deletes registrations, unmounts volumes or restarts services.
+The unchanged sole-ready-DMG/selected-path guard must still pass before simulator creation or UI testing.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

@@ -178,7 +178,7 @@ application-root query inside `app.snapshot()`, before the full testmanagerd sna
 the keyboard absent and composer at rest at least 4.739 seconds before the first nominal deadline. No new frame was
 encoded between PTS 264.040000 and 309.413333, so this does not establish continuous rendering during those waits.
 The one-off `TG6 host readiness observation` workflow reuses the unchanged run-35 bundles and assertion deadlines.
-Its current execution-only control uses the free `macos-26` image, preinstalled iOS 26.5 (23F77) and Xcode 26.6.
+Its current execution-only control uses the free `macos-15` image, preinstalled iOS 18.5 (22F76), iPhone 16 and Xcode 16.4.
 The bundles were compiled with Xcode 27.1; `run_prebuilt_ios_test.py --xcode-version` explicitly selects the execution
 toolchain without rewriting `versions.json` or build provenance. Cross-Xcode execution is unverified until native
 execution succeeds. Omitting the option retains the repository's build version, including every canonical job.
@@ -280,6 +280,14 @@ the target's MobileAsset registration does not isolate it from this host's other
 [Runner image issue 14946](https://github.com/actions/runner-images/issues/14946) reports cross-runtime unmounts
 on the same image version; the precise BSD-device mistake is not established by this artifact. The new macOS 26
 control avoids this image without deleting assets, disabling host services, retrying tests or changing IPA gates.
+In [run 49094531385](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49094531385), macOS 26 with Xcode 26.6
+and preinstalled iOS 26.5 kept the owned simulator booted through evidence capture. Native Mach sampling worked:
+85 measurements covered the full 180-second window, with only one at least 50% idle (52.26%). Admission correctly
+failed without starting either UI case. Process snapshots show mixed simulator and host startup activity, but do not
+establish one process as the cause of the full interval's load. Cross-Xcode test execution remains unverified.
+The next control uses the officially preinstalled macOS 15/iOS 18.5 combination to test a lower-resource-footprint
+hypothesis; no admission threshold, sampling interval, setup/test deadline or UI assertion is changed. Both backends
+must execute in full; neither a skipped case nor successful boot alone establishes compatibility or acceptance.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

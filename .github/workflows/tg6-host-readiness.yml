@@ -13,10 +13,10 @@ concurrency:
 
 jobs:
   surface:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     env:
-      EXECUTION_XCODE_VERSION: '26.6'
+      EXECUTION_XCODE_VERSION: '16.4'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,14 +55,14 @@ jobs:
           from pathlib import Path
           proof = Path(sys.argv[1])
           images = json.loads((proof / "runtime-images-initial.json").read_text())
-          ready = [image for image in images.values() if image.get("build") == "23F77" and image.get("state") == "Ready"]
+          ready = [image for image in images.values() if image.get("build") == "22F76" and image.get("state") == "Ready"]
           assert len(ready) == 1, ready
           runtimes = json.loads((proof / "installed-runtimes.json").read_text())["runtimes"]
-          selected = [runtime for runtime in runtimes if runtime.get("identifier") == "com.apple.CoreSimulator.SimRuntime.iOS-26-5"]
+          selected = [runtime for runtime in runtimes if runtime.get("identifier") == "com.apple.CoreSimulator.SimRuntime.iOS-18-5"]
           assert len(selected) == 1, selected
-          assert selected[0].get("isAvailable") and selected[0].get("buildversion") == "23F77", selected
+          assert selected[0].get("isAvailable") and selected[0].get("buildversion") == "22F76", selected
           assert selected[0].get("bundlePath") == ready[0]["runtimeBundlePath"], (selected, ready)
-          print("Using the preinstalled, sole ready iOS 26.5 runtime:", selected[0])
+          print("Using the preinstalled, sole ready iOS 18.5 runtime:", selected[0])
           PY
 
       - name: Prepare owned simulator
@@ -70,7 +70,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-16 com.apple.CoreSimulator.SimRuntime.iOS-18-5)
           echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$DEVICE"

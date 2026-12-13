@@ -1,0 +1,98 @@
+name: TG6 unchanged iPad execution observation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: tg6-ipad-execution-observation
+  cancel-in-progress: false
+
+jobs:
+  ipad:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ee69a4de687f119fb365d04fa71639f7489170e1
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Select the unchanged build toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXECUTION_XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          echo "EXECUTION_XCODE_VERSION=$EXECUTION_XCODE_VERSION" >> "$GITHUB_ENV"
+          sudo xcode-select -s "/Applications/Xcode_${EXECUTION_XCODE_VERSION}.app/Contents/Developer"
+          xcodebuild -version
+          test -d "$(xcode-select -p)/../Applications/DeviceHub.app"
+          xcrun simctl list runtimes
+
+      - name: Disable host search indexing before restoring native runfiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
+          mkdir -p "$RUNTIME"
+          for VOLUME in / /System/Volumes/Data; do
+            mdutil -s "$VOLUME" >> "$RUNTIME/spotlight-before.log"
+            sudo mdutil -i off "$VOLUME" | tee -a "$RUNTIME/spotlight-change.log"
+            STATUS=$(mdutil -s "$VOLUME")
+            printf '%s\n' "$STATUS" >> "$RUNTIME/spotlight-after.log"
+            grep -F 'Indexing disabled.' <<< "$STATUS"
+          done
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-tests-38
+          run-id: 49142237920
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/prebuilt-tests
+
+      - name: Restore the unchanged run-38 native tests
+        run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz"
+
+      - name: Prepare owned iPad simulator
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEVICE=$(xcrun simctl create WindowKeyboardIPadCI com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+
+      - name: Execute all unchanged iPad window keyboard cases
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -u build-system/run_prebuilt_ios_test.py \
+            //submodules/Display:WindowKeyboardLayoutIPadTests "$CI_SIMULATOR_UDID" --timeout=300 \
+            --xcode-version="$EXECUTION_XCODE_VERSION" 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Release owned iPad simulator
+        if: always() && env.CI_SIMULATOR_UDID != ''
+        run: |
+          xcrun simctl shutdown "$CI_SIMULATOR_UDID" || true
+          xcrun simctl delete "$CI_SIMULATOR_UDID"
+
+      - name: Upload native execution evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tg6-ipad-execution-${{ github.run_number }}
+          path: |
+            bazel-testlogs/submodules/Display/WindowKeyboardLayoutIPadTests
+            ${{ runner.temp }}/chat-lifecycle-proof/runtime
+            ${{ runner.temp }}/build.log
+          if-no-files-found: error
+          retention-days: 14

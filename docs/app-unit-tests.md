@@ -292,6 +292,16 @@ Run 49095865814 stopped at the preinstalled-runtime guard: the device build numb
 for the simulator. Its native inventory identifies the available iOS 18.5 simulator as 22F77, backed by one Ready
 image with the same runtime bundle path. Only those two pinned build comparisons were corrected; no simulator was
 created and no CPU admission or UI case ran in this failed attempt.
+Run 49096269133 passed that guard and booted the owned iOS 18.5 simulator in 71 seconds. APNs was disabled and
+unloaded, but all 86 CPU samples across the unchanged 180-second admission window had at most 0.17% idle CPU.
+No UI case ran. The owned device remained Booted and the retained lifecycle log contains no unmount/shutdown
+event. Guest/host `diagnosticd` used 57.1%/32.4% in the ending process snapshot, alongside guest `triald` at 39.6%;
+these endpoint snapshots do not identify the cause of the full interval. The 303 device-identity failures ended
+before the CPU sampling window, so they likewise do not establish its cause.
+The next control adds only post-rejection evidence: a three-second native sample of `diagnosticd`, selected by
+the owned device's `launchd_sim` ancestry and runtime executable path before broader collection, plus recent
+crash reports from this job and diagnostic/ReportCrash/trial logs. Logging and keyboard services stay enabled;
+the CPU gate, cold test application, two UI cases, assertion deadlines and canonical IPA gate remain unchanged.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

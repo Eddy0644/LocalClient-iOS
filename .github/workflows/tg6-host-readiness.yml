@@ -10,6 +10,7 @@ on:
         options:
           - cpu-observation
           - input-services
+          - hosted-core
 
 permissions:
   actions: read
@@ -201,15 +202,16 @@ jobs:
           retention-days: 14
 
   native_services:
-    if: inputs.experiment == 'input-services'
-    runs-on: macos-26
+    if: inputs.experiment == 'input-services' || inputs.experiment == 'hosted-core'
+    runs-on: ${{ inputs.experiment == 'hosted-core' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        suite: [core, surface]
+        suite: ${{ inputs.experiment == 'hosted-core' && fromJSON('["core"]') || fromJSON('["core", "surface"]') }}
     env:
-      EXECUTION_XCODE_VERSION: '26.6'
+      EXECUTION_XCODE_VERSION: ${{ inputs.experiment == 'hosted-core' && '27.1' || '26.6' }}
+      EXECUTION_SIMULATOR_RUNTIME: ${{ inputs.experiment == 'hosted-core' && 'com.apple.CoreSimulator.SimRuntime.iOS-27-0' || 'com.apple.CoreSimulator.SimRuntime.iOS-26-5' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -228,7 +230,11 @@ jobs:
           { sw_vers; uname -m; xcode-select -p; } | tee "$RUNTIME/toolchain-before.log"
           sudo xcode-select -s "/Applications/Xcode_${EXECUTION_XCODE_VERSION}.app/Contents/Developer"
           xcodebuild -version | tee "$RUNTIME/toolchain-selected.log"
-          test -d "$(xcode-select -p)/Applications/Simulator.app"
+          if [[ "$EXECUTION_XCODE_VERSION" == 27.* ]]; then
+            test -d "$(xcode-select -p)/../Applications/DeviceHub.app"
+          else
+            test -d "$(xcode-select -p)/Applications/Simulator.app"
+          fi
 
       - name: Disable host search indexing before restoring native runfiles
         shell: bash
@@ -254,7 +260,7 @@ jobs:
       - name: Restore unchanged prebuilt native tests
         run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz"
 
-      - name: Prepare owned iOS 26.5 simulator
+      - name: Prepare owned execution simulator
         id: simulator
         timeout-minutes: 10
         shell: bash
@@ -263,12 +269,16 @@ jobs:
           RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
           xcrun simctl runtime list -j > "$RUNTIME/runtime-images-initial.json"
           xcrun simctl list runtimes -j > "$RUNTIME/installed-runtimes.json"
-          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$EXECUTION_SIMULATOR_RUNTIME")
           echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
-          open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$DEVICE"
+          if [[ "$EXECUTION_XCODE_VERSION" == 27.* ]]; then
+            open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+          else
+            open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$DEVICE"
+          fi
           ps -axo pid,ppid,%cpu,rss,comm > "$RUNTIME/before-processes.log"
           if [ "${{ matrix.suite }}" = surface ]; then
             xcrun simctl spawn "$DEVICE" launchctl print user/foreground/com.apple.apsd > "$RUNTIME/apsd-before.log"
@@ -356,7 +366,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tg6-native-services-${{ matrix.suite }}-${{ github.run_number }}
+          name: tg6-${{ inputs.experiment == 'hosted-core' && 'hosted-core' || 'native-services' }}-${{ matrix.suite }}-${{ github.run_number }}
           path: |
             ${{ runner.temp }}/chat-lifecycle-proof
             bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests

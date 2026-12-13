@@ -320,6 +320,16 @@ and 24.0% CPU respectively; this is a point observation, not proof of sustained 
 samples the three highest-CPU runtime processes parented by this job's UDID-matched `launchd_sim`, for three seconds
 each using the already working native `sample` command and its existing fifteen-second collector limit. This
 replaces the unsuccessful whole-system reporter; no service, admission, test assertion or execution limit changes.
+Run 49101763742 captured three native guest profiles successfully. Its top guest process was only 0.6% CPU and
+SpringBoard's main thread was waiting in Mach messages for 158 of 168 samples; the other profiles were likewise
+predominantly waiting. This rejects a sustained guest hot-loop claim for those samples, not host saturation.
+The same host snapshot instead shows multiple Spotlight metadata importers (the largest at 32% CPU), alongside
+runner processes. The next control disables indexing only on the ephemeral runner's startup and Data volumes,
+before restoring the large native runfiles tree, with status captured and required to say disabled. It neither
+erases indexes nor changes simulator services, logging, keyboard behavior, admission or test deadlines. Failure
+profiles now follow the three largest host CPU observations, excluding the collector itself, with the same bounds.
+This setup follows the [idb CI indexing control](https://github.com/meta/idb/blob/main/.github/workflows/ci.yml),
+but scopes it to the two host volumes and treats an unsuccessful transition as a failure rather than suppressing it.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

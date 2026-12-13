@@ -31,6 +31,21 @@ jobs:
           sudo xcode-select -s "/Applications/Xcode_${EXECUTION_XCODE_VERSION}.app/Contents/Developer"
           xcodebuild -version
 
+      - name: Disable host search indexing before restoring native runfiles
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
+          mkdir -p "$RUNTIME"
+          for VOLUME in / /System/Volumes/Data; do
+            mdutil -s "$VOLUME" >> "$RUNTIME/spotlight-before.log"
+            sudo mdutil -i off "$VOLUME" | tee -a "$RUNTIME/spotlight-change.log"
+            STATUS=$(mdutil -s "$VOLUME")
+            printf '%s\n' "$STATUS" >> "$RUNTIME/spotlight-after.log"
+            grep -F 'Indexing disabled.' <<< "$STATUS"
+          done
+
       - uses: actions/download-artifact@v4
         with:
           name: native-tests-35
@@ -116,24 +131,20 @@ jobs:
           out.mkdir(parents=True, exist_ok=True)
           collect(out, "processes-after.log", ["ps", "-axo", "pid,ppid,%cpu,rss,command"])
 
-          def hot_guest_processes(processes, udid):
-              if not udid:
-                  return []
+          def hot_host_processes(processes, collector_pid):
               rows = []
               for line in processes.splitlines():
                   fields = line.split(None, 4)
                   if len(fields) == 5 and fields[0].isdigit() and fields[1].isdigit():
-                      rows.append((int(fields[0]), int(fields[1]), float(fields[2]), fields[4]))
-              roots = [pid for pid, _, _, command in rows if "launchd_sim" in command and f"/{udid.lower()}/" in command.lower()]
-              if len(roots) != 1:
-                  return []
-              candidates = [(pid, cpu, command) for pid, parent, cpu, command in rows if parent == roots[0] and "/RuntimeRoot/" in command]
-              return sorted(candidates, key=lambda row: row[1], reverse=True)[:3]
+                      pid = int(fields[0])
+                      if pid > 0 and pid != collector_pid:
+                          rows.append((pid, float(fields[2]), fields[4]))
+              return sorted(rows, key=lambda row: row[1], reverse=True)[:3]
 
-          selected = hot_guest_processes((out / "processes-after.log").read_text(), os.environ.get("CI_SIMULATOR_UDID", ""))
-          (out / "hot-guest-selection.log").write_text("".join(f"PID={pid} CPU={cpu}% command={command}\n" for pid, cpu, command in selected))
+          selected = hot_host_processes((out / "processes-after.log").read_text(), os.getpid())
+          (out / "hot-host-selection.log").write_text("".join(f"PID={pid} CPU={cpu}% command={command}\n" for pid, cpu, command in selected))
           for index, (pid, _, _) in enumerate(selected):
-              name = f"hot-guest-{index}"
+              name = f"hot-host-{index}"
               collect(out, f"{name}-sample.log", ["sudo", "sample", str(pid), "3", "10", "-file", str(out / f"{name}.sample.txt")])
           collect(out, "runtime-images-after.log", ["xcrun", "simctl", "runtime", "list"])
           collect(out, "devices-after.json", ["xcrun", "simctl", "list", "devices", "-j"])

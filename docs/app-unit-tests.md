@@ -251,9 +251,14 @@ again. No simulator or UI test ran. A separate metadata-only control queries App
 investigate downloading the image without registering a MobileAsset; it is not an IPA acceptance gate.
 The metadata-only control is now retired. A direct query verified with Apple's official root certificate returned
 the exact `23F77` arm64 asset, including its SHA-256 and archive key. The runtime control now downloads that asset
-directly, checks its size and SHA-256, extracts it with native `aa`, and imports the sole DMG with `simctl runtime add`.
+directly, checks its size and SHA-256, extracts it with native `aa patch`, and imports the sole DMG with `simctl runtime add`.
 It no longer invokes `xcodebuild -downloadPlatform`, deletes registrations, unmounts volumes or restarts services.
 The unchanged sole-ready-DMG/selected-path guard must still pass before simulator creation or UI testing.
+In [run 49089875742](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49089875742), all 8,522,825,728 downloaded
+bytes passed SHA-256 verification, but `aa extract` returned no DMG. Authentication and decryption of the first AEA
+segment showed a `TYP=M` metadata-operation wrapper (`YOP`, `main`, `pbzx`), not ordinary file entries. The control now
+uses the native asset extractor (`aa patch`) with an empty source directory and preserves its log and extracted-file
+inventory; this path still requires native execution proof before any canonical environment change.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

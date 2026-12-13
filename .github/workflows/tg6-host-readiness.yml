@@ -106,7 +106,15 @@ jobs:
           print("Verified runtime asset:", total, digest.hexdigest(), flush=True)
           extracted = download / "extracted"
           extracted.mkdir()
-          subprocess.run(["aa", "extract", "-i", str(archive), "-d", str(extracted), "-key-value", "base64:" + asset["ArchiveDecryptionKey"]], check=True)
+          source = download / "empty-source"
+          source.mkdir()
+          # MobileAsset archives wrap their payload in metadata operations, not ordinary file entries.
+          with (proof / "runtime-extraction.log").open("w") as log:
+              subprocess.run(["aa", "patch", "-i", str(archive), "-src", str(source), "-dst", str(extracted), "-key-value", "base64:" + asset["ArchiveDecryptionKey"], "-v"], stdout=log, stderr=subprocess.STDOUT, check=True)
+          (proof / "runtime-extracted-files.json").write_text(json.dumps([
+              {"path": str(path.relative_to(extracted)), "size": path.stat().st_size}
+              for path in sorted(extracted.rglob("*")) if path.is_file()
+          ], indent=2))
           images = list(extracted.rglob("*.dmg"))
           assert len(images) == 1, images
           (proof / "runtime-image-path.txt").write_text(str(images[0]) + "\n")

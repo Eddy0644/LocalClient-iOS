@@ -178,9 +178,9 @@ application-root query inside `app.snapshot()`, before the full testmanagerd sna
 the keyboard absent and composer at rest at least 4.739 seconds before the first nominal deadline. No new frame was
 encoded between PTS 264.040000 and 309.413333, so this does not establish continuous rendering during those waits.
 The one-off `TG6 host readiness observation` workflow reuses the unchanged run-35 bundles and assertion deadlines.
-It measures host CPU with interval samples from macOS `top`, requiring three consecutive samples with at least 50%
+It measures host CPU with deltas of macOS `HOST_CPU_LOAD_INFO` counters, requiring three consecutive samples with at least 50%
 idle CPU within a separate 180-second setup deadline. Missing measurements or persistent load fail setup; no test is
-retried or marked passed. Raw samples remain in the evidence artifact. This isolates a cold-boot load hypothesis;
+retried or marked passed. Raw tick snapshots and derived idle fractions remain in the evidence artifact. This isolates a cold-boot load hypothesis;
 neither the earlier process snapshots nor a subsequent pass can by themselves establish load as the AX delay's cause.
 The experiment does not build or release an IPA and does not bypass the canonical workflow's native gates.
 Its first execution, [49074795199](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49074795199), failed setup:
@@ -261,6 +261,11 @@ uses the native asset extractor (`aa patch`) with an empty source directory and 
 inventory; this path still requires native execution proof before any canonical environment change.
 The control invokes `build-system/install_ios_simulator_runtime.sh`; eventual iPhone/iPad provisioning must share
 that script rather than duplicate the asset download, extraction and strict runtime-selection checks.
+In [run 49090880673](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49090880673), native `aa patch`, import,
+scoped caching and strict sole-ready-DMG/path selection all passed. The device booted and no `23F77` Cryptex returned.
+Setup instead failed when `top` itself exceeded 15 seconds after seven completed samples showed only 0–6.94% idle CPU;
+the 180-second window had not expired. Sampling now uses direct kernel counters rather than enumerating processes,
+with the same interval, 50% threshold, three-sample requirement and 180-second limit. No UI test ran in that control.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

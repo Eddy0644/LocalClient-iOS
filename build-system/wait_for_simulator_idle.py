@@ -2,27 +2,53 @@
 """Bound cold-boot host settling before an unchanged simulator UI test."""
 
 import argparse
-import re
-import subprocess
+import ctypes
 import time
+
+
+def _host_cpu_ticks():
+    system = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    system.mach_host_self.restype = ctypes.c_uint32
+    system.host_statistics.argtypes = [
+        ctypes.c_uint32, ctypes.c_int, ctypes.POINTER(ctypes.c_int32),
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    system.host_statistics.restype = ctypes.c_int
+    host = system.mach_host_self()
+
+    def read():
+        ticks = (ctypes.c_int32 * 4)()
+        count = ctypes.c_uint32(4)
+        # HOST_CPU_LOAD_INFO: cumulative user, system, idle and nice ticks across all CPUs.
+        status = system.host_statistics(host, 3, ticks, ctypes.byref(count))
+        if status != 0 or count.value != 4:
+            raise RuntimeError(f"host_statistics failed: status={status}, count={count.value}")
+        return tuple(tick & 0xffffffff for tick in ticks)
+
+    return read
 
 
 def wait_for_idle(timeout, log):
     deadline = time.monotonic() + timeout
+    read_ticks = _host_cpu_ticks()
+    previous = read_ticks()
     consecutive = 0
     while (remaining := deadline - time.monotonic()) > 0:
-        # The first top sample is a lifetime average; only the second is an interval sample.
-        sample = subprocess.run(
-            ["top", "-l", "2", "-s", "2", "-n", "0"],
-            capture_output=True, text=True, check=True, timeout=min(15, remaining),
-        ).stdout
-        log.write(f"sample_epoch={time.time():.6f}\n{sample}\n")
+        time.sleep(min(2, remaining))
+        current = read_ticks()
+        delta = [(end - start) & 0xffffffff for start, end in zip(previous, current)]
+        total = sum(delta)
+        if total == 0:
+            raise ValueError("Host CPU counters did not advance")
+        idle = 100 * delta[2] / total
+        log.write(f"sample_epoch={time.time():.6f}\ncpu_ticks_start={previous}\n"
+                  f"cpu_ticks_end={current}\nCPU usage: {idle:.2f}% idle\n\n")
         log.flush()
-        idle = re.findall(r"CPU usage:.*?([0-9]+(?:\.[0-9]+)?)% idle", sample)
-        if len(idle) != 2 or not 0 <= float(idle[-1]) <= 100:
-            raise ValueError("top did not return two valid CPU interval samples")
-        consecutive = consecutive + 1 if float(idle[-1]) >= 50 else 0
-        print(f"Host idle={idle[-1]}%; settled samples={consecutive}/3", flush=True)
+        previous = current
+        if time.monotonic() >= deadline:
+            break
+        consecutive = consecutive + 1 if idle >= 50 else 0
+        print(f"Host idle={idle:.2f}%; settled samples={consecutive}/3", flush=True)
         if consecutive == 3:
             return
     raise TimeoutError("Host did not retain 50% idle CPU for three samples within the setup deadline")

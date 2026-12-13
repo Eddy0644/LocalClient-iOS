@@ -79,7 +79,7 @@ jobs:
           [ "$DELETE_STATUS" -eq 0 ] || [ "$DELETE_STATUS" -eq 30 ]
           sudo launchctl kickstart -k system/com.apple.CoreSimulator.simdiskimaged
           sudo killall -9 com.apple.CoreSimulator.CoreSimulatorService
-          xcrun simctl runtime dyld_shared_cache update --all \
+          xcrun simctl runtime dyld_shared_cache update com.apple.CoreSimulator.SimRuntime.iOS-26-5 \
             2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-cache.log"
           xcrun simctl runtime list -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-before.json"
           xcrun simctl list runtimes -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/installed-runtimes.json"

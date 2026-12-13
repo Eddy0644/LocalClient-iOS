@@ -235,6 +235,10 @@ the UUID is gone and the plain DMG remains ready. The installer now distinguishe
 other failures: only exits 0 and 30 proceed, and admission requires both the removed UUID and every non-DMG 23F77
 registration to remain absent after restart, in addition to the unchanged selected-path checks. Reclaiming those files
 is not required; no scan/re-delete loop is used. That control never created a device or ran UI tests.
+In [49085335744](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49085335744), removal and both restarts
+completed, and the iOS 26.5 cache was usable, but `update --all` failed on the image's unrelated unavailable watchOS
+27.0 runtime before admission. Cache preparation now names only `com.apple.CoreSimulator.SimRuntime.iOS-26-5`;
+the pre-existing watchOS installation is not repaired, removed or treated as an iOS test dependency.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

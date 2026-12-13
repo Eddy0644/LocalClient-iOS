@@ -330,6 +330,17 @@ erases indexes nor changes simulator services, logging, keyboard behavior, admis
 profiles now follow the three largest host CPU observations, excluding the collector itself, with the same bounds.
 This setup follows the [idb CI indexing control](https://github.com/meta/idb/blob/main/.github/workflows/ci.yml),
 but scopes it to the two host volumes and treats an unsuccessful transition as a failure rather than suppressing it.
+Run 49103160729 verified both host volumes changed from indexing enabled to disabled, then passed the original
+admission check with final idle samples of 94.33%, 96.89% and 85.62%. The unchanged prebuilt XCTest bundle executed
+both cases under Xcode 16.4; neither reached the UI assertions because the target app aborted at launch. Both native
+crash reports identify the missing `/usr/lib/swift/libswiftWebKit.dylib`, matching
+[WebKit 293831](https://bugs.webkit.org/show_bug.cgi?ctype=xml&id=293831): iOS 18.5's simulator search path misses its
+own Swift overlay for applications deploying to iOS 18.3 or earlier. The control now resolves the overlay directory
+from the already verified 22F77 runtime, requires its actual library to exist, and sets and reads back
+`DYLD_FALLBACK_LIBRARY_PATH` in the owned simulator's launch environment before launching the target. This uses
+WebKit's documented runtime path without copying libraries, changing deployment targets, or modifying any prebuilt
+application or test binary. Whether the test target inherits that environment is verified by the subsequent native
+launch, not inferred from the launchd read-back alone.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

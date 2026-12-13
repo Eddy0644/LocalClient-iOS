@@ -220,9 +220,15 @@ two ready registrations or a sole ready Cryptex still fail admission. No device 
 In [49081525899](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49081525899), that image guard passed, but
 `simctl list runtimes` and the running processes still selected the Cryptex bundle. The device booted; the unchanged
 180-second CPU admission failed before UI tests ran. A ready image alone therefore does not prove which runtime is
-used. The observation now restarts only CoreSimulatorService before any device is created, prepares the cache, and
-requires the available runtime's actual `bundlePath` to equal the sole ready DMG's `runtimeBundlePath`. Neither
-registrations nor downloaded files are deleted, and the CPU admission and application assertions remain unchanged.
+used. The observation requires the available runtime's actual `bundlePath` to equal the sole ready DMG's
+`runtimeBundlePath`; [49083505746](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49083505746) confirmed that
+restarting CoreSimulatorService alone does not change its Cryptex preference, and stopped before creating a device.
+The next control applies the runner image's [duplicate-registration repair](https://github.com/actions/runner-images/pull/15416)
+only to the iOS 26.5 Cryptex registration created by this job's download, before any device is created. It first proves
+that build 23F77 was absent from the initial inventory and that the duplicate UUID is new; it retains the exported DMG
+and inventories, unregisters that duplicate, restarts the disk-image daemon and CoreSimulatorService, prepares the
+cache, then checks the actual selected path. Pre-existing runtimes are untouched. This is runtime installation repair,
+not disk-space cleanup; local files, old IPAs, evidence, CPU admission and application assertions remain unchanged.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

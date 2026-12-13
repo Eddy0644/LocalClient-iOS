@@ -46,6 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/chat-lifecycle-proof/runtime"
+          xcrun simctl runtime list -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-initial.json"
           RUNTIME_DOWNLOAD="$RUNNER_TEMP/tg6-runtime-download"
           mkdir -p "$RUNTIME_DOWNLOAD"
           xcodebuild -downloadPlatform iOS -buildVersion 23F77 -architectureVariant arm64 -exportPath "$RUNTIME_DOWNLOAD" \
@@ -60,6 +61,21 @@ jobs:
           xcrun simctl runtime add "${images[0]}" \
             2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-registration.log"
           xcrun simctl runtime list -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-registered.json"
+          DUPLICATE_RUNTIME=$(python3 - "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-initial.json" "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-registered.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          initial = json.loads(Path(sys.argv[1]).read_text())
+          registered = json.loads(Path(sys.argv[2]).read_text())
+          assert not any(image.get("build") == "23F77" for image in initial.values()), initial
+          duplicates = [identifier for identifier, image in registered.items() if image.get("build") == "23F77" and image.get("kind") == "Patchable Cryptex Disk Image"]
+          assert len(duplicates) == 1 and duplicates[0] not in initial, duplicates
+          print(duplicates[0])
+          PY
+          )
+          xcrun simctl runtime delete "$DUPLICATE_RUNTIME" \
+            2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/duplicate-registration.log"
+          sudo launchctl kickstart -k system/com.apple.CoreSimulator.simdiskimaged
           sudo killall -9 com.apple.CoreSimulator.CoreSimulatorService
           xcrun simctl runtime dyld_shared_cache update --all \
             2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-cache.log"

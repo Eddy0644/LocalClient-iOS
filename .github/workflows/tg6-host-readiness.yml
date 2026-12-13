@@ -50,8 +50,11 @@ jobs:
           mkdir -p "$RUNTIME_DOWNLOAD"
           xcodebuild -downloadPlatform iOS -buildVersion 23F77 -architectureVariant arm64 -exportPath "$RUNTIME_DOWNLOAD" \
             2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-install.log"
-          shopt -s nullglob
-          images=("$RUNTIME_DOWNLOAD"/*.dmg)
+          find "$RUNTIME_DOWNLOAD" -type f -print > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-export-files.log"
+          images=()
+          while IFS= read -r -d '' image; do
+            images+=("$image")
+          done < <(find "$RUNTIME_DOWNLOAD" -type f -name '*.dmg' -size +100M -print0)
           [ "${#images[@]}" -eq 1 ]
           shasum -a 256 "${images[0]}" > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-download.sha256"
           xcrun simctl runtime add "${images[0]}" \

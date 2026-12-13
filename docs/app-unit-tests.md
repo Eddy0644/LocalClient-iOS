@@ -209,6 +209,9 @@ before any application test. Following the plain-disk-image registration used by
 23F77 DMG and registers it with `simctl runtime add`, checking that exactly one ready `Disk Image` registration exists
 before cache preparation and boot. It retains the download checksum and registration inventory. It does not remove
 or repair existing runtimes, reboot a failed device, retry the app, or change UI assertions or the release gate.
+Xcode 27 exports this runtime as `iphonesimulator_26.5_23F77.exportedBundle`, not a top-level DMG, as observed in
+[49080222301](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49080222301). Registration discovers exactly one
+runtime-sized DMG inside that export and retains its file inventory; the failed top-level discovery never booted a device.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

@@ -217,6 +217,12 @@ the plain DMG was `Ready` with a verified signature, alongside the download's `U
 initial guard incorrectly counted both. Admission now requires exactly one **ready** registration for build 23F77,
 and that registration must be `Disk Image`, checked again after cache preparation. Unusable registrations are retained;
 two ready registrations or a sole ready Cryptex still fail admission. No device or application test ran in that control.
+In [49081525899](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49081525899), that image guard passed, but
+`simctl list runtimes` and the running processes still selected the Cryptex bundle. The device booted; the unchanged
+180-second CPU admission failed before UI tests ran. A ready image alone therefore does not prove which runtime is
+used. The observation now restarts only CoreSimulatorService before any device is created, prepares the cache, and
+requires the available runtime's actual `bundlePath` to equal the sole ready DMG's `runtimeBundlePath`. Neither
+registrations nor downloaded files are deleted, and the CPU admission and application assertions remain unchanged.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

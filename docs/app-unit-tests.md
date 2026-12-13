@@ -26,9 +26,10 @@ free macOS jobs for Core acceptance, iPhone window geometry, send completion, th
 window geometry restore them and invoke the unmodified rules_apple launchers through `build-system/run_prebuilt_ios_test.py`.
 No compiler or Bazel server runs on that test machine, and the retained artifact permits rerunning only the failed test
 job. All independent focused checks still run after a failure; any failure blocks the separate device archive job.
-Compilation, device packaging and Core acceptance retain `versions.json`'s Xcode 27.1 on `xcode-27`; Core uses
-the preinstalled iOS 27.0 runtime. The four other fresh execution workers use `macos-26`, Xcode 26.6 and the
-preinstalled iOS 26.5 runtime; every prebuilt invocation selects its execution toolchain explicitly.
+Compilation, device packaging, Core acceptance and iPad window geometry retain `versions.json`'s Xcode 27.1 on
+`xcode-27`; Core and iPad use the preinstalled iOS 27.0 runtime. The other three fresh execution workers use
+`macos-26`, Xcode 26.6 and the preinstalled iOS 26.5 runtime; every prebuilt invocation selects its execution
+toolchain explicitly.
 Host search indexing is disabled and verified on `/` and `/System/Volumes/Data` before
 restoring the large runfiles tree, without deleting an index or modifying mounted simulator volumes. All 50 native
 cases and both recorded backend cases still gate the device archive. The temporary resource experiment's
@@ -43,6 +44,13 @@ both the formal run 49111704702 and diagnostic run 49125185166 exhausted startup
 the latter still passed both UI backends. This supports restoring only Core's previously successful execution
 environment, not a claim identifying the internal cause of Xcode's startup stall. No application, fixture, assertion,
 test selection or deadline changes accompany it; a fresh complete canonical run is still required for delivery.
+The iPad cohort follows [unchanged-binary control 49159150324](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49159150324):
+the exact run-38 artifact and source checkout passed all ten iPad cases on Xcode 27.1 / iOS 27.0 in 1.004 seconds.
+Two fresh Xcode 26.6 / iOS 26.5 workers in formal run 49142237920 did not finish the target. The second began its
+suite 151.197 seconds after the launcher's invocation, passed two cases in the native Session log, and was interrupted
+by the unchanged 150-second startup watchdog. This supports selecting the successful execution cohort, not a claim
+that an assertion failed, that the watchdog was extended, or that memory pressure caused the slow bootstrap.
+The one-off observation changes neither the canonical release gate nor its requirement for a fresh complete run.
 The wrapper supplies the Bazel runfiles/test-output environment and preserves native exit status.
 Timeouts terminate the launcher's process group, including surviving descendants. Memory/process snapshots, bounded
 simulator logs and stack samples accompany failures in `policy-failure-<suite>-<run>`, including the chat surface's
@@ -409,7 +417,18 @@ query completed in 0.134 seconds at 17:30:30.183. The ensuing full-application s
 from `testmanagerd` at 17:30:30.270; its capture took 9.37 seconds, with the response at 17:30:39.656 after the five-second
 waiter interrupted it at 17:30:35.444. Reading one status value must not require that unrelated full-tree capture.
 The device archive remained gated off. These timings do not establish the cause of earlier keyboard-service failures
-or physical iOS 15 behavior; the narrowed observation still needs its own native UI verification.
+or physical iOS 15 behavior.
+
+[Formal run 49142237920](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49142237920) compiled the narrowed
+observation and passed both recorded backend cases: engine 122.636 seconds and legacy 67.189 seconds, with no UI
+assertion failures. Its initial engine backend-value query completed between test-clock 50.32 and 50.39 seconds;
+the earlier full-tree state-observation failure did not recur. All 40 non-iPad native cases passed, but the iPad
+startup failures still blocked the device archive. Passing endpoints do not establish clean animation co-motion:
+original engine frames #875–#876 (PTS 245.956667–246.016667) show the raised composer above an absent keyboard;
+the first keyboard pixels appear at #877 (246.060000). Legacy frames #1895–#1896, #2104–#2106 and #2274–#2278 show
+the same class of lead before their keyboard surfaces appear. These are observed rendering boundaries, not proof
+of an application-versus-host cause, and do not justify inserting an application delay or claiming physical iOS 15
+acceptance.
 
 In [run 49011679905](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49011679905), all 50 focused model/window
 tests and the engine UI case passed. The legacy case failed its first nonzero-input-height state waiter: the app

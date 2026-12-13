@@ -293,10 +293,8 @@ jobs:
 
   native_ipad_tests:
     needs: build_native_tests
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 25
-    env:
-      EXECUTION_XCODE_VERSION: '26.6'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -308,9 +306,11 @@ jobs:
 
       - name: Select toolchain
         run: |
+          EXECUTION_XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          echo "EXECUTION_XCODE_VERSION=$EXECUTION_XCODE_VERSION" >> "$GITHUB_ENV"
           sudo xcode-select -s "/Applications/Xcode_${EXECUTION_XCODE_VERSION}.app/Contents/Developer"
           xcodebuild -version
-          test -d "$(xcode-select -p)/Applications/Simulator.app"
+          test -d "$(xcode-select -p)/../Applications/DeviceHub.app"
           xcrun simctl list runtimes
 
       - name: Disable host search indexing before restoring native runfiles
@@ -340,11 +340,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DEVICE=$(xcrun simctl create WindowKeyboardIPadCI com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3 com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+          DEVICE=$(xcrun simctl create WindowKeyboardIPadCI com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
           echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
-          open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$DEVICE"
+          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
 
       - name: Check iPad window keyboard policy
         shell: bash

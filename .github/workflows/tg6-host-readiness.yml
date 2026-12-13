@@ -46,8 +46,27 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/chat-lifecycle-proof/runtime"
-          xcodebuild -downloadPlatform iOS -buildVersion 26.5 -architectureVariant arm64 \
+          RUNTIME_DOWNLOAD="$RUNNER_TEMP/tg6-runtime-download"
+          mkdir -p "$RUNTIME_DOWNLOAD"
+          xcodebuild -downloadPlatform iOS -buildVersion 23F77 -architectureVariant arm64 -exportPath "$RUNTIME_DOWNLOAD" \
             2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-install.log"
+          shopt -s nullglob
+          images=("$RUNTIME_DOWNLOAD"/*.dmg)
+          [ "${#images[@]}" -eq 1 ]
+          shasum -a 256 "${images[0]}" > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-download.sha256"
+          xcrun simctl runtime add "${images[0]}" \
+            2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-registration.log"
+          xcrun simctl runtime list -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-before.json"
+          python3 - "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-before.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          images = json.loads(Path(sys.argv[1]).read_text())
+          target = [image for image in images.values() if image.get("build") == "23F77"]
+          assert len(target) == 1, target
+          assert target[0].get("kind") == "Disk Image" and target[0].get("state") == "Ready", target
+          print("Pinned iOS 26.5 runtime registered as one ready plain disk image:", target[0])
+          PY
           xcrun simctl runtime dyld_shared_cache update --all \
             2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-cache.log"
           xcrun simctl list runtimes -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/installed-runtimes.json"

@@ -202,6 +202,13 @@ simulator session because the device was no longer booted. No UI assertion ran. 
 inventory before boot and, on failure before simulator teardown, bounded host runtime logs, mount/device/process
 state and relevant native crash reports. These distinguish a runtime mount/lifecycle failure from CPU saturation;
 the existing data does not establish why the device shut down. No automatic reboot or application retry is added.
+The lifecycle diagnostic [49078919937](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49078919937) captured the
+active iOS 26.5 image's unmount request at 07:04:31, `liblaunch_sim` unload at 07:04:34 and unknown session at 07:04:37,
+before any application test. Following the plain-disk-image registration used by
+[runner-images#15416](https://github.com/actions/runner-images/pull/15416), the next control exports Apple's pinned
+23F77 DMG and registers it with `simctl runtime add`, checking that exactly one ready `Disk Image` registration exists
+before cache preparation and boot. It retains the download checksum and registration inventory. It does not remove
+or repair existing runtimes, reboot a failed device, retry the app, or change UI assertions or the release gate.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

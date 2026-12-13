@@ -302,6 +302,13 @@ The next control adds only post-rejection evidence: a three-second native sample
 the owned device's `launchd_sim` ancestry and runtime executable path before broader collection, plus recent
 crash reports from this job and diagnostic/ReportCrash/trial logs. Logging and keyboard services stay enabled;
 the CPU gate, cold test application, two UI cases, assertion deadlines and canonical IPA gate remain unchanged.
+Run 49098022941 again rejected admission (86 samples, at most 0.47% idle) without starting the test application.
+The native three-second sample succeeded for guest `diagnosticd` PID 4123, parent `launchd_sim` 4047: its main
+thread was suspended in all 248 observations, and worker stacks were predominantly waiting. This does not show
+a sustained logger busy loop during those three seconds. The sole retained recent crash was a Siri widget
+extension's launch-time SIGTRAP; one crash does not explain the entire CPU window. The next post-rejection probe
+therefore adds a three-second whole-system runnable-thread spindump, including kernel stacks, with a twelve-second
+tool limit inside the existing bounded collector. No admission or test execution limit is extended.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

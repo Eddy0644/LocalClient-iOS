@@ -134,6 +134,7 @@ jobs:
           (out / "guest-diagnosticd-selection.log").write_text(f"Owned guest diagnosticd PID: {pid}\n")
           if pid is not None:
               collect(out, "guest-diagnosticd-sample.log", ["sudo", "sample", str(pid), "3", "10", "-file", str(out / "guest-diagnosticd.sample.txt")])
+          collect(out, "system-spindump.log", ["sudo", "spindump", "-notarget", "3", "10", "-onlyRunnable", "-noBinary", "-noProcessingWhileSampling", "-timelimit", "12", "-o", str(out / "system.spindump.txt")])
           collect(out, "runtime-images-after.log", ["xcrun", "simctl", "runtime", "list"])
           collect(out, "devices-after.json", ["xcrun", "simctl", "list", "devices", "-j"])
           collect(out, "mounts-after.log", ["mount"])

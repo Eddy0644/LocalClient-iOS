@@ -178,10 +178,13 @@ application-root query inside `app.snapshot()`, before the full testmanagerd sna
 the keyboard absent and composer at rest at least 4.739 seconds before the first nominal deadline. No new frame was
 encoded between PTS 264.040000 and 309.413333, so this does not establish continuous rendering during those waits.
 The one-off `TG6 host readiness observation` workflow reuses the unchanged run-35 bundles and assertion deadlines.
-Its current execution-only control uses the free `macos-15` image, preinstalled iOS 18.5 (22F77), iPhone 16 and Xcode 16.4.
+Its current execution-only control uses the free `macos-26` image, preinstalled iOS 26.5 (23F77), iPhone 17 and Xcode 26.6,
+with host indexing disabled before restoring the native runfiles. This combines the previously observed stable
+26.5 registration with the subsequent host-pressure control; it does not add a new runtime installation or import.
 The bundles were compiled with Xcode 27.1; `run_prebuilt_ios_test.py --xcode-version` explicitly selects the execution
-toolchain without rewriting `versions.json` or build provenance. Cross-Xcode execution is unverified until native
-execution succeeds. Omitting the option retains the repository's build version, including every canonical job.
+toolchain without rewriting `versions.json` or build provenance. The complete two-backend flow on this combination
+remains unverified until native execution succeeds. Omitting the option retains the repository's build version,
+including every canonical job.
 It measures host CPU with deltas of macOS `HOST_CPU_LOAD_INFO` counters, requiring three consecutive samples with at least 50%
 idle CPU within a separate 180-second setup deadline. Missing measurements or persistent load fail setup; no test is
 retried or marked passed. Raw tick snapshots and derived idle fractions remain in the evidence artifact. This isolates a cold-boot load hypothesis;
@@ -335,12 +338,19 @@ admission check with final idle samples of 94.33%, 96.89% and 85.62%. The unchan
 both cases under Xcode 16.4; neither reached the UI assertions because the target app aborted at launch. Both native
 crash reports identify the missing `/usr/lib/swift/libswiftWebKit.dylib`, matching
 [WebKit 293831](https://bugs.webkit.org/show_bug.cgi?ctype=xml&id=293831): iOS 18.5's simulator search path misses its
-own Swift overlay for applications deploying to iOS 18.3 or earlier. The control now resolves the overlay directory
-from the already verified 22F77 runtime, requires its actual library to exist, and sets and reads back
+own Swift overlay for applications deploying to iOS 18.3 or earlier. That control resolved the overlay directory
+from the already verified 22F77 runtime, required its actual library to exist, and set and read back
 `DYLD_FALLBACK_LIBRARY_PATH` in the owned simulator's launch environment before launching the target. This uses
 WebKit's documented runtime path without copying libraries, changing deployment targets, or modifying any prebuilt
-application or test binary. Whether the test target inherits that environment is verified by the subsequent native
-launch, not inferred from the launchd read-back alone.
+application or test binary. Run 49105164209 then launched both unchanged applications and passed the complete legacy
+case in 49.763 seconds, establishing that the launch failure was resolved rather than relying on environment read-back.
+The engine application instead aborted before its first UI assertion: its mandatory private-UIKit compatibility
+preflight reported `UITextInputController -_rangesForBackwardsDelete` missing on iOS 18.5. This selector is used for
+both construction preflight and actual backward-delete ranges; it is not an optional diagnostic. The Swift 18.4
+availability floor does not establish private-ABI support on 18.5. Neither that guard nor the engine case is relaxed.
+The control therefore returns to the already observed macOS 26/Xcode 26.6/iOS 26.5 environment, now with the host
+indexing setup that was absent from run 49094531385. The unchanged CPU admission, complete engine and legacy cases,
+recording, deadlines and canonical release gate remain required. No application or test source changes are made.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

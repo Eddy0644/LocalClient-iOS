@@ -13,10 +13,10 @@ concurrency:
 
 jobs:
   surface:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     env:
-      EXECUTION_XCODE_VERSION: '16.4'
+      EXECUTION_XCODE_VERSION: '26.6'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,17 +70,14 @@ jobs:
           from pathlib import Path
           proof = Path(sys.argv[1])
           images = json.loads((proof / "runtime-images-initial.json").read_text())
-          ready = [image for image in images.values() if image.get("build") == "22F77" and image.get("state") == "Ready"]
+          ready = [image for image in images.values() if image.get("build") == "23F77" and image.get("state") == "Ready"]
           assert len(ready) == 1, ready
           runtimes = json.loads((proof / "installed-runtimes.json").read_text())["runtimes"]
-          selected = [runtime for runtime in runtimes if runtime.get("identifier") == "com.apple.CoreSimulator.SimRuntime.iOS-18-5"]
+          selected = [runtime for runtime in runtimes if runtime.get("identifier") == "com.apple.CoreSimulator.SimRuntime.iOS-26-5"]
           assert len(selected) == 1, selected
-          assert selected[0].get("isAvailable") and selected[0].get("buildversion") == "22F77", selected
+          assert selected[0].get("isAvailable") and selected[0].get("buildversion") == "23F77", selected
           assert selected[0].get("bundlePath") == ready[0]["runtimeBundlePath"], (selected, ready)
-          print("Using the preinstalled, sole ready iOS 18.5 runtime:", selected[0])
-          swift = Path(selected[0]["bundlePath"]) / "Contents/Resources/RuntimeRoot/System/Cryptexes/OS/usr/lib/swift"
-          assert (swift / "libswiftWebKit.dylib").is_file(), swift
-          (proof / "swift-overlay-path.log").write_text(str(swift) + "\n")
+          print("Using the preinstalled, sole ready iOS 26.5 runtime:", selected[0])
           PY
 
       - name: Prepare owned simulator
@@ -88,7 +85,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-16 com.apple.CoreSimulator.SimRuntime.iOS-18-5)
+          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-5)
           echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$DEVICE"
@@ -96,10 +93,6 @@ jobs:
           open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$DEVICE"
           RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
           mkdir -p "$RUNTIME"
-          SWIFT_OVERLAY=$(cat "$RUNTIME/swift-overlay-path.log")
-          xcrun simctl spawn "$DEVICE" launchctl setenv DYLD_FALLBACK_LIBRARY_PATH "$SWIFT_OVERLAY"
-          xcrun simctl spawn "$DEVICE" launchctl getenv DYLD_FALLBACK_LIBRARY_PATH > "$RUNTIME/swift-overlay-environment.log"
-          test "$(cat "$RUNTIME/swift-overlay-environment.log")" = "$SWIFT_OVERLAY"
           ps -axo pid,ppid,%cpu,rss,comm > "$RUNTIME/before-processes.log"
           xcrun simctl spawn "$DEVICE" launchctl print user/foreground/com.apple.apsd > "$RUNTIME/apsd-before.log"
           xcrun simctl spawn "$DEVICE" launchctl disable user/foreground/com.apple.apsd

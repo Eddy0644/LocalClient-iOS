@@ -221,6 +221,21 @@ smoothness or native-spring claim. Keyboard loss with a retained composer at eng
 inside teardown, not an ordinary dismissal observation or proof the process remained alive. This remains simulator
 geometry/state evidence, not physical iOS 15 acceptance.
 
+Attempt 2 of run 49024881179 passed the engine case but failed the legacy case's first nonzero-height waiter.
+The waiter started at 00:07:13.687; its first predicate evaluation began 1.091 seconds later. Resolving the application
+and receiving the fresh snapshot consumed the remaining budget: the snapshot response arrived at 00:07:18.600,
+but predicate evaluation finished at 00:07:18.691 and the waiter reported a 5.004-second timeout. The predicate's
+returned value was not logged. Video frame 1374 (original PTS 182.922) already shows `inputHeight=328` and the
+composer above the keyboard, at least 6.9 seconds before that wait under the recording's request/ready clock bracket.
+Use `ffprobe`'s original `pts_time`, not its `best_effort_timestamp_time`: the latter falls behind by about 13 seconds
+in this recording. Subsequent sampled frames through frame 1857 (PTS 237.923) retain the positive height and lifted
+composer; this is state/geometry evidence, not a frame-pacing acceptance claim.
+The shared state/absence observer now schedules its first snapshot immediately on the main run loop, inside the
+existing `XCTWaiter` deadline, instead of spending the first second waiting to poll. Subsequent observations retain
+the one-second cadence; the timer is invalidated on completion or timeout. No observation runs as an unbounded
+preflight outside the waiter. The five-second timeout, predicates, error handling, gestures, geometry checks and
+explicit application termination remain unchanged. This does not establish a fix for other host-service delays.
+
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 
 `//submodules/Postbox:PostboxTests` covers `SqliteValueBox` and individual Postbox tables directly against an in-memory

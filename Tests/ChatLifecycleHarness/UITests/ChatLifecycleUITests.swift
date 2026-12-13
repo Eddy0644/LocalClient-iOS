@@ -10,6 +10,21 @@ final class ChatLifecycleUITests: XCTestCase {
     }
 
     @MainActor
+    private func waitForObservation(_ app: XCUIApplication, _ predicate: NSPredicate, timeout: Double, file: StaticString, line: UInt) {
+        let expectation = XCTestExpectation(description: "Observe a fresh application hierarchy")
+        // Start observing inside the waiter's deadline, without delaying the first snapshot by one polling interval.
+        let timer = Timer(fire: Date(), interval: 1, repeats: true) { timer in
+            if predicate.evaluate(with: app) {
+                timer.invalidate()
+                expectation.fulfill()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .default)
+        defer { timer.invalidate() }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: timeout), .completed, file: file, line: line)
+    }
+
+    @MainActor
     private func waitForState(_ app: XCUIApplication, _ predicate: String, _ arguments: [Any], timeout: Double = 5, file: StaticString = #filePath, line: UInt = #line) {
         let condition = NSPredicate(format: predicate, argumentArray: arguments)
         let observation = NSPredicate { _, _ in
@@ -23,8 +38,7 @@ final class ChatLifecycleUITests: XCTestCase {
                 return false
             }
         }
-        let expectation = XCTNSPredicateExpectation(predicate: observation, object: app)
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: timeout), .completed, file: file, line: line)
+        self.waitForObservation(app, observation, timeout: timeout, file: file, line: line)
     }
 
     @MainActor
@@ -51,8 +65,7 @@ final class ChatLifecycleUITests: XCTestCase {
                 return false
             }
         }
-        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: app)
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 5), .completed, file: file, line: line)
+        self.waitForObservation(app, predicate, timeout: 5, file: file, line: line)
     }
 
     @MainActor

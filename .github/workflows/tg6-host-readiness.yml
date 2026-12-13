@@ -2,6 +2,14 @@ name: TG6 host readiness observation
 
 on:
   workflow_dispatch:
+    inputs:
+      experiment:
+        type: choice
+        description: Isolated observation, never a replacement for release checks
+        default: cpu-observation
+        options:
+          - cpu-observation
+          - matched-toolchain
 
 permissions:
   actions: read
@@ -13,6 +21,7 @@ concurrency:
 
 jobs:
   surface:
+    if: inputs.experiment == 'cpu-observation'
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -187,6 +196,168 @@ jobs:
           name: tg6-host-readiness-${{ github.run_number }}
           path: |
             ${{ runner.temp }}/chat-lifecycle-proof
+            bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests
+          if-no-files-found: error
+          retention-days: 14
+
+  native_toolchain:
+    if: inputs.experiment == 'matched-toolchain'
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [core, surface]
+    env:
+      EXECUTION_XCODE_VERSION: '27.1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Select the prebuilt bundles' original toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s "/Applications/Xcode_${EXECUTION_XCODE_VERSION}.app/Contents/Developer"
+          xcodebuild -version
+          test -d "$(xcode-select -p)/../Applications/DeviceHub.app"
+
+      - name: Disable host search indexing before restoring native runfiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
+          mkdir -p "$RUNTIME"
+          for VOLUME in / /System/Volumes/Data; do
+            mdutil -s "$VOLUME" >> "$RUNTIME/spotlight-before.log"
+            sudo mdutil -i off "$VOLUME" | tee -a "$RUNTIME/spotlight-change.log"
+            STATUS=$(mdutil -s "$VOLUME")
+            printf '%s\n' "$STATUS" >> "$RUNTIME/spotlight-after.log"
+            grep -F 'Indexing disabled.' <<< "$STATUS"
+          done
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-tests-36
+          run-id: 49111704702
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/prebuilt-tests
+
+      - name: Restore unchanged prebuilt native tests
+        run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz"
+
+      - name: Prepare owned iOS 26.5 simulator
+        id: simulator
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
+          xcrun simctl runtime list -j > "$RUNTIME/runtime-images-initial.json"
+          xcrun simctl list runtimes -j > "$RUNTIME/installed-runtimes.json"
+          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+          echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+          ps -axo pid,ppid,%cpu,rss,comm > "$RUNTIME/before-processes.log"
+          if [ "${{ matrix.suite }}" = surface ]; then
+            xcrun simctl spawn "$DEVICE" launchctl print user/foreground/com.apple.apsd > "$RUNTIME/apsd-before.log"
+            xcrun simctl spawn "$DEVICE" launchctl disable user/foreground/com.apple.apsd
+            xcrun simctl spawn "$DEVICE" launchctl bootout user/foreground/com.apple.apsd
+            xcrun simctl spawn "$DEVICE" launchctl print-disabled user/foreground > "$RUNTIME/disabled-services.log"
+            grep -E '"com\.apple\.apsd"[[:space:]]*=>[[:space:]]*disabled' "$RUNTIME/disabled-services.log"
+            if xcrun simctl spawn "$DEVICE" launchctl print user/foreground/com.apple.apsd > "$RUNTIME/apsd-after.log" 2>&1; then
+              echo 'APNs service is still loaded' >&2
+              exit 1
+            fi
+          fi
+
+      - name: Check unchanged send acceptance
+        if: ${{ !cancelled() && matrix.suite == 'core' && steps.simulator.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -u build-system/run_prebuilt_ios_test.py \
+            //submodules/TelegramCore:LocalPrivacySettingsTests "$CI_SIMULATOR_UDID" --timeout=300 \
+            --xcode-version="$EXECUTION_XCODE_VERSION" --filter=LocalPrivacyTrafficTests \
+            --output=bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/traffic
+
+      - name: Check unchanged inline-result acceptance
+        if: ${{ !cancelled() && matrix.suite == 'core' && steps.simulator.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -u build-system/run_prebuilt_ios_test.py \
+            //submodules/TelegramCore:ChatContextResultWidgetTests "$CI_SIMULATOR_UDID" --timeout=300 \
+            --xcode-version="$EXECUTION_XCODE_VERSION"
+
+      - name: Record unchanged UI assertions
+        if: ${{ !cancelled() && matrix.suite == 'surface' && steps.simulator.outcome == 'success' }}
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          UI_TEST_LOGS=bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests \
+            bash build-system/capture_local_settings.sh "$RUNNER_TEMP/chat-lifecycle-proof" "$CI_SIMULATOR_UDID" -- \
+            python3 -u build-system/run_prebuilt_ios_test.py \
+            //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" \
+            --xcode-version="$EXECUTION_XCODE_VERSION" --timeout=900
+
+      - name: Preserve native service and startup evidence
+        if: ${{ !cancelled() && env.CI_SIMULATOR_UDID != '' }}
+        shell: bash
+        run: |
+          python3 -u - <<'PY'
+          import os
+          from pathlib import Path
+          import shutil
+          import sys
+          sys.path.insert(0, "build-system")
+          from run_prebuilt_ios_test import collect
+          out = Path(os.environ["RUNNER_TEMP"]) / "chat-lifecycle-proof/runtime"
+          device = os.environ["CI_SIMULATOR_UDID"]
+          collect(out, "processes-after.log", ["ps", "-axo", "pid,ppid,%cpu,rss,command"])
+          predicate = 'process == "SpringBoard" OR process == "InputUI" OR process == "testmanagerd" OR process == "runningboardd" OR process CONTAINS "Harness" OR subsystem CONTAINS[c] "Keyboard" OR subsystem CONTAINS[c] "RemoteTextInput"'
+          collect(out, "guest-input-services.log", ["xcrun", "simctl", "spawn", device, "log", "show", "--last", "20m", "--style", "compact", "--predicate", predicate])
+          predicate = 'process == "UIKitSystem" OR process == "launchd_sim" OR process ENDSWITH "CoreSimulatorService" OR process == "simdiskimaged" OR process == "ReportCrash"'
+          collect(out, "host-input-services.log", ["log", "show", "--last", "20m", "--style", "compact", "--predicate", predicate])
+          collect(out, "memory-after.log", ["vm_stat"])
+          collect(out, "swap-after.log", ["sysctl", "vm.swapusage"])
+          started = out.stat().st_mtime
+          inventory = out / "runtime-images-initial.json"
+          if inventory.exists():
+              started = inventory.stat().st_mtime
+          for root, name in ((Path.home() / "Library/Logs/DiagnosticReports", "user-crashes"), (Path("/Library/Logs/DiagnosticReports"), "system-crashes")):
+              if root.is_dir():
+                  for report in root.glob("*.ips"):
+                      if report.stat().st_mtime >= started:
+                          destination = out / name
+                          destination.mkdir(exist_ok=True)
+                          shutil.copy2(report, destination / report.name)
+          PY
+
+      - name: Release owned simulator
+        if: always() && env.CI_SIMULATOR_UDID != ''
+        run: |
+          xcrun simctl shutdown "$CI_SIMULATOR_UDID" || true
+          xcrun simctl delete "$CI_SIMULATOR_UDID"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tg6-matched-toolchain-${{ matrix.suite }}-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/chat-lifecycle-proof
+            bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests
+            bazel-testlogs/submodules/TelegramCore/ChatContextResultWidgetTests
             bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests
           if-no-files-found: error
           retention-days: 14

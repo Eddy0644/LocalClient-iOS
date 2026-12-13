@@ -26,8 +26,8 @@ free macOS jobs for Core acceptance, iPhone window geometry, send completion, th
 window geometry restore them and invoke the unmodified rules_apple launchers through `build-system/run_prebuilt_ios_test.py`.
 No compiler or Bazel server runs on that test machine, and the retained artifact permits rerunning only the failed test
 job. All independent focused checks still run after a failure; any failure blocks the separate device archive job.
-Compilation, device packaging, Core acceptance and iPad window geometry retain `versions.json`'s Xcode 27.1 on
-`xcode-27`; Core and iPad use the preinstalled iOS 27.0 runtime. The other three fresh execution workers use
+Compilation, device packaging, Core acceptance, and iPhone/iPad window geometry retain `versions.json`'s Xcode 27.1 on
+`xcode-27`; Core and both window geometry jobs use the preinstalled iOS 27.0 runtime. The other two fresh execution workers use
 `macos-26`, Xcode 26.6 and the preinstalled iOS 26.5 runtime; every prebuilt invocation selects its execution
 toolchain explicitly.
 Host search indexing is disabled and verified on `/` and `/System/Volumes/Data` before
@@ -51,6 +51,15 @@ suite 151.197 seconds after the launcher's invocation, passed two cases in the n
 by the unchanged 150-second startup watchdog. This supports selecting the successful execution cohort, not a claim
 that an assertion failed, that the watchdog was extended, or that memory pressure caused the slow bootstrap.
 The one-off observation changes neither the canonical release gate nor its requirement for a fresh complete run.
+The iPhone window cohort follows [unchanged-binary control 49173436892](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49173436892):
+the exact run-39 artifact and source checkout passed all ten phone cases on Xcode 27.1 / iOS 27.0 in 3.544 seconds.
+The downloaded artifact's SHA256 was `d2cbe756b471b0a15e2c6bdf1432575ecf5205c3d7d946b28021986d49cd8f2a`.
+Formal run 49160240584's Xcode 26.6 / iOS 26.5 phone worker never began a case: the stock startup watchdog interrupted
+its first launch, and the 300-second outer bound ended its second attempt while the native Session log still showed
+installation of `DisplayAccessibilityTestHost.app`. Its screenshot remained on SpringBoard. The control changes
+only the execution cohort, not the application, test selection, launcher, or deadlines. It is functional acceptance,
+not proof of a quiescent host or the bootstrap stall's internal cause; even its pre-test process snapshot reached the
+existing 15-second diagnostic bound. The one-off observation workflow is retired after retaining its native evidence.
 The wrapper supplies the Bazel runfiles/test-output environment and preserves native exit status.
 Timeouts terminate the launcher's process group, including surviving descendants. Memory/process snapshots, bounded
 simulator logs and stack samples accompany failures in `policy-failure-<suite>-<run>`, including the chat surface's
@@ -429,6 +438,12 @@ the first keyboard pixels appear at #877 (246.060000). Legacy frames #1895–#18
 the same class of lead before their keyboard surfaces appear. These are observed rendering boundaries, not proof
 of an application-versus-host cause, and do not justify inserting an application delay or claiming physical iOS 15
 acceptance.
+
+[Formal run 49160240584](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49160240584) retained the same
+application and UI-test source and again passed both recorded backend cases: engine 84.569 seconds and legacy
+74.565 seconds. All 40 non-iPhone native cases passed, including the migrated iPad cohort; the phone bootstrap
+timeout still blocked the device archive. These passing interaction endpoints do not supersede the run-38 frame
+findings or establish physical iOS 15 acceptance. A complete canonical run remains required before IPA delivery.
 
 In [run 49011679905](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49011679905), all 50 focused model/window
 tests and the engine UI case passed. The legacy case failed its first nonzero-input-height state waiter: the app

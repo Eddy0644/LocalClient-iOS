@@ -59,19 +59,20 @@ jobs:
           shasum -a 256 "${images[0]}" > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-download.sha256"
           xcrun simctl runtime add "${images[0]}" \
             2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-registration.log"
+          xcrun simctl runtime list -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-registered.json"
+          xcrun simctl runtime dyld_shared_cache update --all \
+            2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-cache.log"
           xcrun simctl runtime list -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-before.json"
           python3 - "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-before.json" <<'PY'
           import json
           import sys
           from pathlib import Path
           images = json.loads(Path(sys.argv[1]).read_text())
-          target = [image for image in images.values() if image.get("build") == "23F77"]
+          target = [image for image in images.values() if image.get("build") == "23F77" and image.get("state") == "Ready"]
           assert len(target) == 1, target
-          assert target[0].get("kind") == "Disk Image" and target[0].get("state") == "Ready", target
+          assert target[0].get("kind") == "Disk Image", target
           print("Pinned iOS 26.5 runtime registered as one ready plain disk image:", target[0])
           PY
-          xcrun simctl runtime dyld_shared_cache update --all \
-            2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-cache.log"
           xcrun simctl list runtimes -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/installed-runtimes.json"
           xcrun simctl runtime list > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-images-before.log"
 

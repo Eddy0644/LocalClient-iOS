@@ -212,6 +212,11 @@ or repair existing runtimes, reboot a failed device, retry the app, or change UI
 Xcode 27 exports this runtime as `iphonesimulator_26.5_23F77.exportedBundle`, not a top-level DMG, as observed in
 [49080222301](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49080222301). Registration discovers exactly one
 runtime-sized DMG inside that export and retains its file inventory; the failed top-level discovery never booted a device.
+In [49080726086](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49080726086), native registration succeeded:
+the plain DMG was `Ready` with a verified signature, alongside the download's `Unusable` Cryptex registration. The
+initial guard incorrectly counted both. Admission now requires exactly one **ready** registration for build 23F77,
+and that registration must be `Disk Image`, checked again after cache preparation. Unusable registrations are retained;
+two ready registrations or a sole ready Cryptex still fail admission. No device or application test ran in that control.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

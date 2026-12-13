@@ -48,13 +48,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/chat-lifecycle-proof/runtime"
           xcodebuild -downloadPlatform iOS -buildVersion 26.5 -architectureVariant arm64 \
             2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-install.log"
+          xcrun simctl runtime dyld_shared_cache update --all \
+            2>&1 | tee "$RUNNER_TEMP/chat-lifecycle-proof/runtime/runtime-cache.log"
           xcrun simctl list runtimes -j > "$RUNNER_TEMP/chat-lifecycle-proof/runtime/installed-runtimes.json"
 
       - name: Prepare owned simulator
         timeout-minutes: 10
         shell: bash
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-5)
           echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false

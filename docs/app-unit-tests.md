@@ -190,6 +190,12 @@ This tests runtime resource demand without disabling more system services. [Inde
 report 12.9 GB physical footprint for a stock iOS 27.0 simulator versus 3.8 GB for iOS 26.5; those measurements do not
 establish this runner's footprint or the cause of an earlier AX timeout. The new runtime's actual availability,
 CPU samples and native outcome must be observed; results are not relabelled as iOS 27 or physical iOS 15 acceptance.
+The iOS 26.5 control [49076047759](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49076047759) installed runtime
+23F73 and created the owned device, but setup exceeded its ten-minute deadline without reaching bootstatus output.
+No CPU admission sample or UI test ran. Installation now explicitly completes runtime caching before the first boot,
+using Apple's documented `simctl runtime dyld_shared_cache update --all` command; output is preserved separately.
+An available installed runtime does not establish completed caches. This admission ordering is not evidence that
+caching caused the original boot or accessibility delays; native completion and the unchanged test still need proof.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

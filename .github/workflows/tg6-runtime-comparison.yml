@@ -1,0 +1,91 @@
+name: tg6 runtime comparison
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  surface:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ab20f6aa6f096468218390361b79e32779ad2ac7
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Select the unchanged toolchain
+        run: |
+          XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          xcodebuild -version
+          xcrun simctl list runtimes --json
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-tests-34
+          run-id: 49045685858
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/prebuilt-tests
+
+      - name: Restore the unchanged compiled tests
+        run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz"
+
+      - name: Prepare the iOS 27.2 simulator
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEVICE=$(xcrun simctl create LocalSettingsCI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+          echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
+          RUNTIME="$RUNNER_TEMP/chat-lifecycle-proof/runtime"
+          mkdir -p "$RUNTIME"
+          ps -axo pid,ppid,%cpu,rss,comm > "$RUNTIME/before-processes.log"
+          xcrun simctl spawn "$DEVICE" launchctl print user/foreground/com.apple.apsd > "$RUNTIME/apsd-before.log"
+          xcrun simctl spawn "$DEVICE" launchctl disable user/foreground/com.apple.apsd
+          xcrun simctl spawn "$DEVICE" launchctl bootout user/foreground/com.apple.apsd
+          xcrun simctl spawn "$DEVICE" launchctl print-disabled user/foreground > "$RUNTIME/disabled-services.log"
+          grep -E '"com\.apple\.apsd"[[:space:]]*=>[[:space:]]*disabled' "$RUNTIME/disabled-services.log"
+          if xcrun simctl spawn "$DEVICE" launchctl print user/foreground/com.apple.apsd > "$RUNTIME/apsd-after.log" 2>&1; then
+            echo 'APNs service is still loaded' >&2
+            exit 1
+          fi
+
+      - name: Check both unchanged lifecycle cases
+        id: surface
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          UI_TEST_LOGS=bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests \
+            bash build-system/capture_local_settings.sh "$RUNNER_TEMP/chat-lifecycle-proof" "$CI_SIMULATOR_UDID" -- \
+            python3 -u build-system/run_prebuilt_ios_test.py \
+            //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" --timeout=900
+
+      - name: Release the owned simulator
+        if: always() && env.CI_SIMULATOR_UDID != ''
+        run: |
+          xcrun simctl shutdown "$CI_SIMULATOR_UDID" || true
+          xcrun simctl delete "$CI_SIMULATOR_UDID"
+
+      - name: Preserve native evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tg6-runtime-comparison-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/chat-lifecycle-proof
+            bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests
+          if-no-files-found: error
+          retention-days: 7

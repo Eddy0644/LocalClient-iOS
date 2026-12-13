@@ -252,6 +252,20 @@ unresolved. The diagnostic observer's global process-list queries repeatedly tim
 stack samples, so they supply neither a stack-based cause nor proof that observation overhead was harmless. The
 one-off diagnostic workflow has been removed; native deadlines and the canonical release gate remain unchanged.
 
+Attempt 2 of run 49045685858 passed the legacy case in 67.481 seconds and reached every engine interaction assertion,
+but failed its explicit application termination. The app was already dead: Xcode received PID 10250's SIGTERM death
+notice at 03:18:58.421, at least 46.534 seconds before XCTest timed out at 03:19:44.955. `testmanagerd` published the
+not-running state at 03:19:53.402; the runner received it 0.174 seconds later. This localizes the dominant delay before
+state publication, not to a living application or a callback blocked on the runner's main thread. In-flight service
+stacks were not captured, so the reason for that delay remains unknown. Official Runner diagnostics contain no
+resource measurements at the failure boundary. Both before/after memory snapshots show zero swap usage.
+
+The first launcher startup timeout also rebooted the simulator, breaking the recorder connection before either UI
+case began. Its 66 decoded video frames show SpringBoard only; the later native screenshots cannot establish motion.
+The temporary `tg6-runtime-comparison.yml` isolates the simulator runtime by running the identical native-tests-34
+bundle and Xcode 27.1 toolchain on the runner's preinstalled iOS 27.2 runtime. It does not change application/test source,
+assertions, deadlines or the canonical release gate, and a passing comparison alone would not prove the delay's cause.
+
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 
 `//submodules/Postbox:PostboxTests` covers `SqliteValueBox` and individual Postbox tables directly against an in-memory

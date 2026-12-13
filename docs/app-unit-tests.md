@@ -262,9 +262,17 @@ resource measurements at the failure boundary. Both before/after memory snapshot
 
 The first launcher startup timeout also rebooted the simulator, breaking the recorder connection before either UI
 case began. Its 66 decoded video frames show SpringBoard only; the later native screenshots cannot establish motion.
-The temporary `tg6-runtime-comparison.yml` isolates the simulator runtime by running the identical native-tests-34
-bundle and Xcode 27.1 toolchain on the runner's preinstalled iOS 27.2 runtime. It does not change application/test source,
-assertions, deadlines or the canonical release gate, and a passing comparison alone would not prove the delay's cause.
+Runtime comparison [49062089568](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49062089568) ran the identical
+native-tests-34 bundle and Xcode 27.1 toolchain on the runner's preinstalled iOS 27.2 runtime. Both unchanged cases
+passed, including explicit application termination: engine 67.290 seconds, legacy 67.444 seconds. The launcher reached
+the tests without a startup retry. This establishes compatibility of the existing toolchain and compiled tests with
+that runtime, not the cause or a guaranteed fix for the earlier service delays. Its complete original recording is
+retained for separate frame-based acceptance; native test success alone does not establish animation quality.
+
+The canonical workflow now pins both owned iPhone and iPad simulators to iOS 27.2. Xcode, application/test source,
+assertions, startup and test deadlines, and the device-build dependency on every native test job remain unchanged.
+The one-off comparison workflow has been removed. A release still requires the canonical workflow's newly built
+native tests and gated device build; the diagnostic comparison does not itself produce or authorize an IPA.
 
 `//submodules/TextFormat:TextFormatTests` covers the mention/date link codecs.
 

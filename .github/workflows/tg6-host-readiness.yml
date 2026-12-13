@@ -55,12 +55,12 @@ jobs:
           from pathlib import Path
           proof = Path(sys.argv[1])
           images = json.loads((proof / "runtime-images-initial.json").read_text())
-          ready = [image for image in images.values() if image.get("build") == "22F76" and image.get("state") == "Ready"]
+          ready = [image for image in images.values() if image.get("build") == "22F77" and image.get("state") == "Ready"]
           assert len(ready) == 1, ready
           runtimes = json.loads((proof / "installed-runtimes.json").read_text())["runtimes"]
           selected = [runtime for runtime in runtimes if runtime.get("identifier") == "com.apple.CoreSimulator.SimRuntime.iOS-18-5"]
           assert len(selected) == 1, selected
-          assert selected[0].get("isAvailable") and selected[0].get("buildversion") == "22F76", selected
+          assert selected[0].get("isAvailable") and selected[0].get("buildversion") == "22F77", selected
           assert selected[0].get("bundlePath") == ready[0]["runtimeBundlePath"], (selected, ready)
           print("Using the preinstalled, sole ready iOS 18.5 runtime:", selected[0])
           PY

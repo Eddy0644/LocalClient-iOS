@@ -245,6 +245,10 @@ the ready DMG; `mount` still showed a separate Cryptex volume, and host logs rec
 CoreSimulator loaded it again. The control now requires that mount path to be absent before installation and,
 after unregistering the job-owned duplicate, normally unmounts its exact recorded path if still mounted. It does not
 force unmount, remove asset files or touch pre-existing mounts; all selected-path and UI admission checks remain.
+In [49087827356](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49087827356), normal unmount succeeded,
+but the daemon restart registered new Cryptex UUIDs from the downloaded MobileAsset and displaced the ready DMG
+again. No simulator or UI test ran. A separate metadata-only control queries Apple's exact-build asset catalog to
+investigate downloading the image without registering a MobileAsset; it is not an IPA acceptance gate.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

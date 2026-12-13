@@ -1,0 +1,37 @@
+name: TG6 official runtime source observation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    runs-on: xcode-27
+    timeout-minutes: 5
+    steps:
+      - name: Read official runtime metadata and native archive usage
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64
+          import json
+          import urllib.request
+          request = {
+              "ClientVersion": 2,
+              "AssetAudience": "02d8e57e-dd1c-4090-aa50-b4ed2aef0062",
+              "AssetType": "com.apple.MobileAsset.iOSSimulatorRuntime",
+              "RequestedBuild": "23F77",
+          }
+          response = urllib.request.urlopen(urllib.request.Request(
+              "https://gdmf.apple.com/v2/assets",
+              data=json.dumps(request).encode(),
+              headers={"Content-Type": "application/json"},
+          ), timeout=30).read().decode()
+          payload = json.loads(base64.urlsafe_b64decode(response.split(".")[1] + "==="))
+          print(json.dumps(payload, indent=2))
+          PY
+          aa -h
+          aea -h

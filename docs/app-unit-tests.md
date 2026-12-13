@@ -259,6 +259,8 @@ bytes passed SHA-256 verification, but `aa extract` returned no DMG. Authenticat
 segment showed a `TYP=M` metadata-operation wrapper (`YOP`, `main`, `pbzx`), not ordinary file entries. The control now
 uses the native asset extractor (`aa patch`) with an empty source directory and preserves its log and extracted-file
 inventory; this path still requires native execution proof before any canonical environment change.
+The control invokes `build-system/install_ios_simulator_runtime.sh`; eventual iPhone/iPad provisioning must share
+that script rather than duplicate the asset download, extraction and strict runtime-selection checks.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

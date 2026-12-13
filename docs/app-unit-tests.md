@@ -183,6 +183,13 @@ idle CPU within a separate 180-second setup deadline. Missing measurements or pe
 retried or marked passed. Raw samples remain in the evidence artifact. This isolates a cold-boot load hypothesis;
 neither the earlier process snapshots nor a subsequent pass can by themselves establish load as the AX delay's cause.
 The experiment does not build or release an IPA and does not bypass the canonical workflow's native gates.
+Its first execution, [49074795199](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49074795199), failed setup:
+53 completed interval samples over 180 seconds had at most 0.45% idle CPU, and no UI test ran. The next control keeps
+Xcode 27.1 and the same test artifact but installs Apple's iOS 26.5 runtime through `xcodebuild -downloadPlatform`.
+This tests runtime resource demand without disabling more system services. [Independent measurements on Xcode 27.1](https://draftvm.com/blog/ios-27-simulator-memory/)
+report 12.9 GB physical footprint for a stock iOS 27.0 simulator versus 3.8 GB for iOS 26.5; those measurements do not
+establish this runner's footprint or the cause of an earlier AX timeout. The new runtime's actual availability,
+CPU samples and native outcome must be observed; results are not relabelled as iOS 27 or physical iOS 15 acceptance.
 
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its

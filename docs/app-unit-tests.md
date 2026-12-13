@@ -394,13 +394,22 @@ first keyboard-absence waiter: the app captured the hierarchy in 0.39 seconds, c
 508 (PTS 175.400) shows the keyboard fully absent and all three composer tracks at rest, at least 0.743 seconds before
 the waiter began under the recording's request/ready clock bracket. The remaining engine assertions and the legacy
 case passed; this was not a fully passing UI target or physical-device acceptance.
-State and keyboard-absence checks now inspect the complete descendant hierarchy returned by a fresh public
+Keyboard-absence checks inspect the complete descendant hierarchy returned by a fresh public
 [`app.snapshot()`](https://developer.apple.com/documentation/xcuiautomation/xcuielementsnapshotproviding/snapshot%28%29)
-on each predicate evaluation, rather than performing additional remote descendant queries. State lookup requires the
-`lifecycle.state` static text and a string value before evaluating the original predicate against that snapshot; a
-missing element/value cannot satisfy a negative predicate. Snapshot errors fail the test, not count as keyboard
-absence. All state and absence checks retain their five-second deadlines, physical gestures, geometry checks and draft
-assertions. The traversal runs on the main actor, as required by the snapshot API.
+on each predicate evaluation, rather than performing additional remote descendant queries. Snapshot errors fail the
+test, not count as keyboard absence. State checks resolve only the identified `lifecycle.state` static text's live
+`value`, require a string, and evaluate the same content conditions directly against that string (`SELF` rather than
+the former snapshot's `value` key). A missing element/value cannot satisfy a negative condition. All state and absence
+checks retain their five-second deadlines, physical gestures, geometry checks and draft assertions, on the main actor.
+
+This narrower state observation follows [formal run 49128991440](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49128991440):
+all 50 non-UI cases passed, but the engine case failed its initial backend-state observation before the first touch;
+its subsequent interaction assertions completed and the legacy case passed in 47.929 seconds. The identified state
+query completed in 0.134 seconds at 17:30:30.183. The ensuing full-application snapshot requested additional attributes
+from `testmanagerd` at 17:30:30.270; its capture took 9.37 seconds, with the response at 17:30:39.656 after the five-second
+waiter interrupted it at 17:30:35.444. Reading one status value must not require that unrelated full-tree capture.
+The device archive remained gated off. These timings do not establish the cause of earlier keyboard-service failures
+or physical iOS 15 behavior; the narrowed observation still needs its own native UI verification.
 
 In [run 49011679905](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49011679905), all 50 focused model/window
 tests and the engine UI case passed. The legacy case failed its first nonzero-input-height state waiter: the app

@@ -11,8 +11,8 @@ final class ChatLifecycleUITests: XCTestCase {
 
     @MainActor
     private func waitForObservation(_ app: XCUIApplication, _ predicate: NSPredicate, timeout: Double, file: StaticString, line: UInt) {
-        let expectation = XCTestExpectation(description: "Observe a fresh application hierarchy")
-        // Start observing inside the waiter's deadline, without delaying the first snapshot by one polling interval.
+        let expectation = XCTestExpectation(description: "Observe the application condition")
+        // Start observing inside the waiter's deadline, without delaying the first observation by one polling interval.
         let timer = Timer(fire: Date(), interval: 1, repeats: true) { timer in
             if predicate.evaluate(with: app) {
                 timer.invalidate()
@@ -28,15 +28,11 @@ final class ChatLifecycleUITests: XCTestCase {
     private func waitForState(_ app: XCUIApplication, _ predicate: String, _ arguments: [Any], timeout: Double = 5, file: StaticString = #filePath, line: UInt = #line) {
         let condition = NSPredicate(format: predicate, argumentArray: arguments)
         let observation = NSPredicate { _, _ in
-            do {
-                guard let state = self.findSnapshot(try app.snapshot(), type: .staticText, identifier: "lifecycle.state"), state.value is String else {
-                    return false
-                }
-                return condition.evaluate(with: state)
-            } catch {
-                XCTFail("Unable to capture state hierarchy: \(error)", file: file, line: line)
+            // Resolve only the live status value, not unrelated attributes of the entire application tree.
+            guard let value = app.staticTexts["lifecycle.state"].value as? String else {
                 return false
             }
+            return condition.evaluate(with: value)
         }
         self.waitForObservation(app, observation, timeout: timeout, file: file, line: line)
     }
@@ -77,7 +73,7 @@ final class ChatLifecycleUITests: XCTestCase {
         let backend = engine ? "engine" : "legacy"
         let state = app.staticTexts["lifecycle.state"]
         XCTAssertTrue(state.waitForExistence(timeout: 45))
-        self.waitForState(app, "value CONTAINS %@", ["backend=\(backend)"])
+        self.waitForState(app, "SELF CONTAINS %@", ["backend=\(backend)"])
         // Avoid firstMatch's incremental traversal of the keyboard hierarchy.
         let editor = app.textViews.element(boundBy: 0)
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
@@ -88,26 +84,26 @@ final class ChatLifecycleUITests: XCTestCase {
         for cycle in 1 ... 3 {
             editor.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).press(forDuration: 0.2)
             XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-            self.waitForState(app, "NOT (value CONTAINS %@)", ["inputHeight=0\n"])
+            self.waitForState(app, "NOT (SELF CONTAINS %@)", ["inputHeight=0\n"])
             XCTAssertLessThan(editor.frame.maxY, keyboard.frame.minY + 2, "composer is covered by keyboard")
             XCTAssertLessThan(editor.frame.minY, restingY - 100, "production window did not lift the composer")
             app.typeText("Q")
             self.capture(app, "window-\(backend)-cycle\(cycle)-focused")
             app.buttons["lifecycle.dismiss"].press(forDuration: 0.2)
             self.waitForKeyboardDismissal(app)
-            self.waitForState(app, "value CONTAINS %@", ["inputHeight=0\n"])
+            self.waitForState(app, "SELF CONTAINS %@", ["inputHeight=0\n"])
             XCTAssertEqual(editor.frame.minY, restingY, accuracy: 2)
             XCTAssertTrue(page.isHittable)
             page.press(forDuration: 0.2)
             XCTAssertEqual(page.value as? String, "\(cycle)")
             self.capture(app, "window-\(backend)-cycle\(cycle)-dismissed")
         }
-        self.waitForState(app, "value CONTAINS %@", ["persistedDraft=true"])
+        self.waitForState(app, "SELF CONTAINS %@", ["persistedDraft=true"])
         // Tap the production panel's send control; the host sends into real Postbox with no server.
         let send = app.buttons["lifecycle.send"]
         XCTAssertTrue(send.isHittable)
         send.press(forDuration: 0.2)
-        self.waitForState(app, "value CONTAINS %@ AND value CONTAINS %@ AND value CONTAINS %@", ["queued=1", "completed=1", "persistedDraft=false"])
+        self.waitForState(app, "SELF CONTAINS %@ AND SELF CONTAINS %@ AND SELF CONTAINS %@", ["queued=1", "completed=1", "persistedDraft=false"])
         let scheduled = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "scheduled")).firstMatch
         XCTAssertTrue(scheduled.waitForExistence(timeout: 5), "native scheduled-messages shortcut must be visible after accepted enqueue")
         XCTAssertTrue(scheduled.isHittable)
@@ -122,11 +118,11 @@ final class ChatLifecycleUITests: XCTestCase {
         back.press(forDuration: 0.2)
         XCTAssertTrue(page.waitForExistence(timeout: 5))
         XCTAssertTrue(scheduled.isHittable)
-        self.waitForState(app, "value CONTAINS %@", ["persistedDraft=false"])
+        self.waitForState(app, "SELF CONTAINS %@", ["persistedDraft=false"])
         editor.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).press(forDuration: 0.2)
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         app.typeText("NewDraft")
-        self.waitForState(app, "value CONTAINS %@", ["text=NewDraft"])
+        self.waitForState(app, "SELF CONTAINS %@", ["text=NewDraft"])
         XCTAssertLessThan(editor.frame.maxY, keyboard.frame.minY + 2)
         self.capture(app, "window-\(backend)-returned-new-draft")
     }

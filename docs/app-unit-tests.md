@@ -172,6 +172,18 @@ prove APNs caused the previous launch failures or the AX latency. Setup verifies
 retains its evidence under `chat-lifecycle-proof-<run>/runtime`, and deletes the owned simulator afterward. This offline
 host is not push-delivery acceptance evidence.
 
+Run 49063644856 still failed two first-dismissal observers on iOS 27.2. Native logs place the delay in the initial
+application-root query inside `app.snapshot()`, before the full testmanagerd snapshot request: replies took 5.311 and
+19.087 seconds, despite the main thread entering capture promptly. Video frame 1088 (original PTS 261.203333) shows
+the keyboard absent and composer at rest at least 4.739 seconds before the first nominal deadline. No new frame was
+encoded between PTS 264.040000 and 309.413333, so this does not establish continuous rendering during those waits.
+The one-off `TG6 host readiness observation` workflow reuses the unchanged run-35 bundles and assertion deadlines.
+It measures host CPU with interval samples from macOS `top`, requiring three consecutive samples with at least 50%
+idle CPU within a separate 180-second setup deadline. Missing measurements or persistent load fail setup; no test is
+retried or marked passed. Raw samples remain in the evidence artifact. This isolates a cold-boot load hypothesis;
+neither the earlier process snapshots nor a subsequent pass can by themselves establish load as the AX delay's cause.
+The experiment does not build or release an IPA and does not bypass the canonical workflow's native gates.
+
 In [run 48996174204](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/48996174204), both recorded backends completed
 all three cycles, scheduled-send clearing, navigation and NewDraft entry. The engine case nevertheless failed its
 first keyboard-absence waiter: the app captured the hierarchy in 0.39 seconds, computed an empty keyboard match at

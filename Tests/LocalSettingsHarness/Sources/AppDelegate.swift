@@ -1,4 +1,6 @@
 import UIKit
+import ContextControllerImpl
+import ContextUI
 import Display
 import ItemListUI
 import NavigationBarNode
@@ -39,6 +41,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
         defaultNavigationBarTransitionRenderer = { bottom, top in
             return makeNavigationBarTransitionRenderer(bottom: bottom, top: top)
+        }
+        // The production send menu builds its action stack via the app delegate's factories.
+        makeContextControllerActionsStackNodeImpl = { context, getController, requestDismiss, requestUpdate in
+            return ContextControllerActionsStackNodeImpl(context: context, getController: getController, requestDismiss: requestDismiss, requestUpdate: requestUpdate)
+        }
+        makeContextControllerActionsListStackItemImpl = { id, items, reactionItems, previewReaction, tip, tipSignal, dismissed in
+            return ContextControllerActionsListStackItem(id: id, items: items, reactionItems: reactionItems, previewReaction: previewReaction, tip: tip, tipSignal: tipSignal, dismissed: dismissed)
+        }
+        makeContextActionNodeImpl = { presentationData, action, getController, actionSelected, requestLayout, requestUpdateAction in
+            return ContextActionNode(presentationData: presentationData, action: action, getController: getController, actionSelected: actionSelected, requestLayout: requestLayout, requestUpdateAction: requestUpdateAction)
         }
         return true
     }

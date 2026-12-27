@@ -140,7 +140,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {suite: core, runner: xcode-27}
+          - {suite: core, runner: macos-26}
           - {suite: window, runner: xcode-27}
           - {suite: presentation, runner: macos-26}
           - {suite: completion, runner: macos-26}

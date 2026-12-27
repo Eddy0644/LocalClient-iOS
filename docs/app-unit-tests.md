@@ -27,8 +27,8 @@ free macOS jobs for Core acceptance, iPhone window geometry, send completion, pr
 window geometry restore only their own launchers and runfiles and invoke them through `build-system/run_prebuilt_ios_test.py`.
 No compiler or Bazel server runs on that test machine, and the retained artifact permits rerunning only the failed test
 job. All independent focused checks still run after a failure; any failure blocks the separate device archive job.
-Compilation, device packaging, Core acceptance, and iPhone/iPad window geometry retain `versions.json`'s Xcode 27.1 on
-`xcode-27`; Core and both window geometry jobs use the preinstalled iOS 27.0 runtime. The other execution workers use
+Compilation, device packaging and iPhone/iPad window geometry retain `versions.json`'s Xcode 27.1 on
+`xcode-27`; both window geometry jobs use the preinstalled iOS 27.0 runtime. The other execution workers use
 `macos-26`, Xcode 26.6 and the preinstalled iOS 26.5 runtime; every prebuilt invocation selects its execution
 toolchain explicitly.
 Host search indexing is disabled and verified on `/` and `/System/Volumes/Data` before
@@ -40,7 +40,11 @@ This keeps compiler/server memory and post-build machine state separate from nat
 medium/large target deadlines remain 300/900 seconds. Send completion uses native
 hostless XCTest because its state and codec tests need no application lifecycle. Hosted targets retain the runner's
 default 150-second startup watchdog. No assertion failure is retried.
-Core's execution cohort follows [the unchanged-binary control 49127239852](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49127239852):
+The expanded Core target follows [the unchanged-binary control 52163603249](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/52163603249).
+The same run-43 archive on Xcode 26.6 / iOS 26.5 passed 58 hosted cases and six hostless inline cases. The Xcode 27
+Core jobs in runs 42 and 43 exceeded the job limit without retaining complete test logs. This does not establish
+whether those workers reached a particular assertion. The diagnostic run cannot substitute for a release run.
+The earlier, smaller Core selection followed [the unchanged-binary control 49127239852](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49127239852):
 all 11 hosted traffic cases and six hostless inline cases passed on Xcode 27.1 / iOS 27.0. Under Xcode 26.6 / iOS 26.5,
 both the formal run 49111704702 and diagnostic run 49125185166 exhausted startup without beginning a traffic case;
 the latter still passed both UI backends. This supports restoring only Core's previously successful execution

@@ -87,6 +87,13 @@ final class ChatLifecycleUITests: XCTestCase {
             self.waitForState(app, "NOT (SELF CONTAINS %@)", ["inputHeight=0\n"])
             XCTAssertLessThan(editor.frame.maxY, keyboard.frame.minY + 2, "composer is covered by keyboard")
             XCTAssertLessThan(editor.frame.minY, restingY - 100, "production window did not lift the composer")
+            // A fresh simulator can report a Keyboard while showing only the slide-to-type introduction.
+            // Complete that system UI, rather than typing through it and dismissing it with the editor.
+            if app.staticTexts["Speed up your typing by sliding your finger across the letters to compose a word."].exists {
+                self.capture(app, "window-\(backend)-cycle\(cycle)-keyboard-introduction")
+                app.buttons["Continue"].tap()
+                XCTAssertTrue(keyboard.keys.element(boundBy: 0).waitForExistence(timeout: 5))
+            }
             app.typeText("Q")
             self.capture(app, "window-\(backend)-cycle\(cycle)-focused")
             app.buttons["lifecycle.dismiss"].press(forDuration: 0.2)

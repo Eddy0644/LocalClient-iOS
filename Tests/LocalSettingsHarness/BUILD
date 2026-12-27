@@ -30,6 +30,7 @@ swift_library(
         "//submodules/Display", "//submodules/ItemListUI", "//submodules/SettingsUI",
         "//submodules/TelegramCore", "//submodules/TelegramPresentationData", "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/TelegramUI/Components/NavigationBarNode",
+        "//submodules/ContextUI", "//submodules/TelegramUI/Components/ContextControllerImpl",
         "//Tests/ComposerHarness:HarnessAppContext",
         "//submodules/Postbox", "//submodules/ItemListAvatarAndNameInfoItem", "//submodules/PeerInfoUI",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen",

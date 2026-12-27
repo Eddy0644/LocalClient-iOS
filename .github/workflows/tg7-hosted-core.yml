@@ -1,0 +1,55 @@
+name: TG7 hosted Core observation
+on: workflow_dispatch
+permissions:
+  contents: read
+  actions: read
+jobs:
+  observe:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 837e73cc61e056069fb21398e425aef5c3524f3e
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Select Xcode and verify the owned host volumes
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          xcodebuild -version
+          for volume in / /System/Volumes/Data; do
+            mdutil -s "$volume"
+            sudo mdutil -i off "$volume"
+            mdutil -s "$volume" | grep -F 'Indexing disabled.'
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-tests-43
+          run-id: 52144904613
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/prebuilt-tests
+      - name: Restore original hosted and inline tests and boot the owned iPhone
+        run: |
+          set -euo pipefail
+          tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz" -T "$RUNNER_TEMP/prebuilt-tests/core.paths"
+          DEVICE=$(xcrun simctl create TG7Core com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$DEVICE"
+      - name: Run the full unmodified hosted target
+        run: python3 -u build-system/run_prebuilt_ios_test.py //submodules/TelegramCore:LocalPrivacySettingsTests "$DEVICE" --timeout=300 --xcode-version=26.6
+      - name: Check hostless inline results
+        if: ${{ !cancelled() && env.DEVICE != '' }}
+        run: python3 -u build-system/run_prebuilt_ios_test.py //submodules/TelegramCore:ChatContextResultWidgetTests "$DEVICE" --timeout=300 --xcode-version=26.6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tg7-core-observation-${{ github.run_id }}
+          path: bazel-testlogs/submodules/TelegramCore
+          retention-days: 7
+          if-no-files-found: error

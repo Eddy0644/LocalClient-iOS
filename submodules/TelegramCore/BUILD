@@ -84,6 +84,8 @@ swift_library(
         "Tests/LocalPrivacyTrafficTests.swift",
         "Tests/LocalPresenceReplayTests.swift",
         "Tests/StateSync/StateSyncApi.swift",
+        "Tests/StateSync/StateSyncTestCase.swift",
+        "Tests/StateSync/StoryUpdateEventTests.swift",
         "Tests/StateSync/StateSyncFixture.swift",
         "Tests/StateSync/ScriptedServer.swift",
         "Tests/StateSync/UnusedEncryptionProvider.swift",

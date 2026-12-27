@@ -2419,22 +2419,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 })
             }
         }, sendCurrentMessage: { [weak self] silentPosting, messageEffect in
-            if let self {
-                if let _ = self.presentationInterfaceState.interfaceState.mediaDraftState {
-                    self.sendMediaRecording(silentPosting: silentPosting, messageEffect: messageEffect)
-                } else {
-                    self.chatDisplayNode.maybeSendEphemeralMessage(sendNormally: { [weak self] in
-                        guard let self else {
-                            return
-                        }
-                        self.presentPaidMessageAlertIfNeeded(count: 1, completion: { [weak self] postpone in
-                            if let self {
-                                self.chatDisplayNode.sendCurrentMessage(silentPosting: silentPosting, postpone: postpone, messageEffect: messageEffect)
-                            }
-                        })
-                    })
-                }
-            }
+            self?.sendCurrentMessage(silentPosting: silentPosting, messageEffect: messageEffect)
         }, sendMessage: { [weak self] text, sourceMessageId in
             guard let strongSelf = self, canSendMessagesToChat(strongSelf.presentationInterfaceState) else {
                 return
@@ -9358,6 +9343,21 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         return .single(false)
     }
 
+    func sendCurrentMessage(silentPosting: Bool, messageEffect: ChatSendMessageEffect?, scheduleMode: EnqueueMessageScheduleMode = .standard) {
+        if self.presentationInterfaceState.interfaceState.mediaDraftState != nil {
+            self.sendMediaRecording(silentPosting: silentPosting, messageEffect: messageEffect, scheduleMode: scheduleMode)
+        } else {
+            self.chatDisplayNode.maybeSendEphemeralMessage(sendNormally: { [weak self] in
+                guard let self else {
+                    return
+                }
+                self.presentPaidMessageAlertIfNeeded(count: 1, completion: { [weak self] postpone in
+                    self?.chatDisplayNode.sendCurrentMessage(silentPosting: silentPosting, postpone: postpone, messageEffect: messageEffect, scheduleMode: scheduleMode)
+                })
+            })
+        }
+    }
+
     func takeSendCompletion() -> ChatSendCompletion? {
         let completion = self.pendingSendCompletion
         self.pendingSendCompletion = nil
@@ -9391,7 +9391,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.updateSendCompletionHistoryAction()
     }
     
-    func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false, presentSchedulePickerInOverlay: Bool = false, sendCompletion: ChatSendCompletion? = nil) {
+    func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false, presentSchedulePickerInOverlay: Bool = false, sendCompletion: ChatSendCompletion? = nil, scheduleMode: EnqueueMessageScheduleMode = .standard) {
         let sendCompletion = sendCompletion ?? self.takeSendCompletion()
         let messages = sendCompletion?.prepare(messages: messages) ?? messages
         if case let .customChatContents(customChatContents) = self.subject {
@@ -9441,7 +9441,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 self.commitPurposefulAction()
                 self.beginSendCompletion(sendCompletion)
                 
-                let _ = (enqueueMessages(account: self.context.account, peerId: peerId, messages: self.transformEnqueueMessages(messages, postpone: postpone))
+                let _ = (enqueueMessages(account: self.context.account, peerId: peerId, messages: self.transformEnqueueMessages(messages, postpone: postpone), scheduleMode: scheduleMode)
                 |> deliverOnMainQueue).startStandalone(next: { [weak self] messageIds in
                     guard let strongSelf = self else {
                         return
@@ -9462,7 +9462,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             } else {
                 self.presentScheduleTimePicker(style: media ? .media : .default, dismissByTapOutside: false, presentInOverlay: presentSchedulePickerInOverlay, completion: { [weak self] result in
                     if let strongSelf = self {
-                        strongSelf.sendMessages(strongSelf.transformEnqueueMessages(messages, silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod, postpone: postpone), commit: true, sendCompletion: sendCompletion)
+                        strongSelf.sendMessages(strongSelf.transformEnqueueMessages(messages, silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod, postpone: postpone), commit: true, sendCompletion: sendCompletion, scheduleMode: scheduleMode)
                     }
                 })
             }

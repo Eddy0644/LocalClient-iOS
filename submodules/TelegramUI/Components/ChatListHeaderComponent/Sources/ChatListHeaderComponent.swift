@@ -473,6 +473,10 @@ public final class ChatListHeaderComponent: Component {
                     environment: {},
                     containerSize: CGSize(width: centeredContentFrame.width, height: ChatListNavigationBar.storiesScrollHeight)
                 )
+            } else if let storyPeerList = self.storyPeerList {
+                // An already-mounted header can lose its stories without changing controllers.
+                storyPeerList.view?.removeFromSuperview()
+                self.storyPeerList = nil
             }
 
             if let storyPeerList = self.storyPeerList, let storyPeerListComponentView = storyPeerList.view as? StoryPeerListComponent.View {

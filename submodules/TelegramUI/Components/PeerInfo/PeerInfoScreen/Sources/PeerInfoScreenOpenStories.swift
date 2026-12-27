@@ -4,10 +4,11 @@ import Display
 import AccountContext
 import StoryContainerScreen
 import SwiftSignalKit
+import TelegramCore
 
 extension PeerInfoScreenNode {
     func openStories(fromAvatar: Bool) {
-        guard let controller = self.controller else {
+        guard !LocalPrivacySettings.shared.current(accountPeerId: self.context.account.peerId).hideStories, let controller = self.controller else {
             return
         }
         if let expiringStoryList = self.expiringStoryList, let expiringStoryListState = self.expiringStoryListState, !expiringStoryListState.items.isEmpty {

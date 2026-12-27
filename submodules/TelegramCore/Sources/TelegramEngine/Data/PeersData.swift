@@ -1969,6 +1969,12 @@ public extension TelegramEngine.EngineData.Item {
                 return .peerStoryStats(peerIds: Set([self.id]))
             }
 
+            func _extract(data: TelegramEngine.EngineData, views: [PostboxViewKey: PostboxView]) -> Any {
+                // This EngineData item supplies avatar presentation, not the stored story state.
+                let result: Result = LocalPrivacySettings.shared.current(accountPeerId: data.accountPeerId).hideStories ? nil : self.extract(view: views[self.key]!)
+                return result as Any
+            }
+
             func extract(view: PostboxView) -> Result {
                 guard let view = view as? PeerStoryStatsView else {
                     preconditionFailure()

@@ -595,7 +595,7 @@ public final class ChatListNavigationBar: Component {
             
             let storiesOffsetFraction: CGFloat
             let storiesUnlocked: Bool
-            if allowAvatarsExpansion {
+            if allowAvatarsExpansion && component.storySubscriptions != nil {
                 storiesOffsetFraction = max(0.0, min(4.0, -offset / ChatListNavigationBar.storiesScrollHeight))
                 if offset <= -65.0 {
                     storiesUnlocked = true

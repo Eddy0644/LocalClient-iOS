@@ -1589,7 +1589,10 @@ func peerInfoScreenData(
             return combineLatest(
                 context.account.viewTracker.peerView(peerId, updateData: true),
                 peerInfoAvailableMediaPanes(context: context, peerId: peerId, chatLocation: chatLocation, isMyProfile: isMyProfile, chatLocationContextHolder: chatLocationContextHolder, sharedMediaFromForumTopic: sharedMediaFromForumTopic),
-                context.engine.data.subscribe(TelegramEngine.EngineData.Item.NotificationSettings.Global()),
+                combineLatest(
+                    context.engine.data.subscribe(TelegramEngine.EngineData.Item.NotificationSettings.Global()),
+                    LocalPrivacySettings.shared.signal(accountPeerId: context.account.peerId) |> map { $0.hideStories } |> distinctUntilChanged
+                ),
                 secretChatKeyFingerprint,
                 status,
                 hasStories,
@@ -1610,7 +1613,9 @@ func peerInfoScreenData(
                 savedMusicContext.state,
                 combineLatest(businessConnectedBot, walletBalance, agentState)
             )
-            |> mapToSignal { peerView, availablePanes, globalNotificationSettings, encryptionKeyFingerprint, status, hasStories, hasStoryArchive, recommendedBots, accountIsPremium, savedMessagesPeer, hasSavedMessagesChats, hasSavedMessages, hasSavedMessageTags, hasBotPreviewItems, personalChannel, privacySettings, starsRevenueContextAndState, revenueContextAndState, premiumGiftOptions, webAppPermissions, savedMusicState, businessConnectedBotAndWalletBalanceAndAgentState -> Signal<PeerInfoScreenData, NoError> in
+            |> mapToSignal { peerView, availablePanes, notificationSettingsAndStoriesHidden, encryptionKeyFingerprint, status, hasStories, hasStoryArchive, recommendedBots, accountIsPremium, savedMessagesPeer, hasSavedMessagesChats, hasSavedMessages, hasSavedMessageTags, hasBotPreviewItems, personalChannel, privacySettings, starsRevenueContextAndState, revenueContextAndState, premiumGiftOptions, webAppPermissions, savedMusicState, businessConnectedBotAndWalletBalanceAndAgentState -> Signal<PeerInfoScreenData, NoError> in
+                let (globalNotificationSettings, storiesHidden) = notificationSettingsAndStoriesHidden
+                let hasStories: Bool? = storiesHidden ? false : hasStories
                 let (businessConnectedBot, walletBalance, agentState) = businessConnectedBotAndWalletBalanceAndAgentState
                 var availablePanes = availablePanes
                 if isMyProfile {
@@ -1670,6 +1675,10 @@ func peerInfoScreenData(
                     availablePanes = nil
                 }
                 
+                if storiesHidden {
+                    availablePanes?.removeAll(where: { $0 == .stories || $0 == .storyArchive })
+                }
+
                 if var currentAvailablePanes = availablePanes, let cachedData = peerView.cachedData as? CachedUserData, let mainProfileTab = cachedData.mainProfileTab {
                     let mainTabKey = PeerInfoPaneKey(tab: mainProfileTab)
                     if currentAvailablePanes.contains(mainTabKey) && currentAvailablePanes.first != mainTabKey {
@@ -1920,7 +1929,10 @@ func peerInfoScreenData(
             return combineLatest(
                 context.account.viewTracker.peerView(peerId, updateData: true),
                 peerInfoAvailableMediaPanes(context: context, peerId: peerId, chatLocation: chatLocation, isMyProfile: false, chatLocationContextHolder: chatLocationContextHolder, sharedMediaFromForumTopic: sharedMediaFromForumTopic),
-                context.engine.data.subscribe(TelegramEngine.EngineData.Item.NotificationSettings.Global()),
+                combineLatest(
+                    context.engine.data.subscribe(TelegramEngine.EngineData.Item.NotificationSettings.Global()),
+                    LocalPrivacySettings.shared.signal(accountPeerId: context.account.peerId) |> map { $0.hideStories } |> distinctUntilChanged
+                ),
                 status,
                 invitationsContextPromise.get(),
                 invitationsStatePromise.get(),
@@ -1938,7 +1950,9 @@ func peerInfoScreenData(
                 profileGiftsContext.state,
                 personalChannelAndFirstWelcomeMessageText
             )
-            |> mapToSignal { peerView, availablePanes, globalNotificationSettings, status, currentInvitationsContext, invitations, currentRequestsContext, requests, hasStories, accountIsPremium, recommendedChannels, hasSavedMessages, hasSavedMessagesChats, hasSavedMessageTags, isPremiumRequiredForStoryPosting, starsRevenueContextAndState, revenueContextAndState, profileGiftsState, personalChannelAndFirstWelcomeMessageText -> Signal<PeerInfoScreenData, NoError> in
+            |> mapToSignal { peerView, availablePanes, notificationSettingsAndStoriesHidden, status, currentInvitationsContext, invitations, currentRequestsContext, requests, hasStories, accountIsPremium, recommendedChannels, hasSavedMessages, hasSavedMessagesChats, hasSavedMessageTags, isPremiumRequiredForStoryPosting, starsRevenueContextAndState, revenueContextAndState, profileGiftsState, personalChannelAndFirstWelcomeMessageText -> Signal<PeerInfoScreenData, NoError> in
+                let (globalNotificationSettings, storiesHidden) = notificationSettingsAndStoriesHidden
+                let hasStories: Bool? = storiesHidden ? false : hasStories
                 let (personalChannel, firstWelcomeMessageText) = personalChannelAndFirstWelcomeMessageText
 
                 if let channel = peerViewMainPeer(peerView) as? TelegramChannel, channel.hasPermission(.manageWelcomeMessages) {
@@ -1979,6 +1993,10 @@ func peerInfoScreenData(
                     availablePanes = nil
                 }
                 
+                if storiesHidden {
+                    availablePanes?.removeAll(where: { $0 == .stories || $0 == .storyArchive })
+                }
+
                 if var currentAvailablePanes = availablePanes, let cachedData = peerView.cachedData as? CachedChannelData, let mainProfileTab = cachedData.mainProfileTab {
                     let mainTabKey = PeerInfoPaneKey(tab: mainProfileTab)
                     if currentAvailablePanes.contains(mainTabKey) && currentAvailablePanes.first != mainTabKey {
@@ -2300,7 +2318,10 @@ func peerInfoScreenData(
             return combineLatest(queue: .mainQueue(),
                 context.account.viewTracker.peerView(groupId, updateData: true),
                 peerInfoAvailableMediaPanes(context: context, peerId: groupId, chatLocation: chatLocation, isMyProfile: false, chatLocationContextHolder: chatLocationContextHolder, sharedMediaFromForumTopic: sharedMediaFromForumTopic),
-                context.engine.data.subscribe(TelegramEngine.EngineData.Item.NotificationSettings.Global()),
+                combineLatest(
+                    context.engine.data.subscribe(TelegramEngine.EngineData.Item.NotificationSettings.Global()),
+                    LocalPrivacySettings.shared.signal(accountPeerId: context.account.peerId) |> map { $0.hideStories } |> distinctUntilChanged
+                ),
                 status,
                 membersData,
                 invitationsContextPromise.get(),
@@ -2317,7 +2338,9 @@ func peerInfoScreenData(
                 isPremiumRequiredForStoryPosting,
                 starsRevenueContextAndStateAndFirstWelcomeMessageText
             )
-            |> mapToSignal { peerView, availablePanes, globalNotificationSettings, status, membersData, currentInvitationsContext, invitations, currentRequestsContext, requests, hasStories, threadData, preferencesView, accountIsPremium, hasSavedMessages, hasSavedMessagesChats, hasSavedMessageTags, isPremiumRequiredForStoryPosting, starsRevenueContextAndStateAndFirstWelcomeMessageText -> Signal<PeerInfoScreenData, NoError> in
+            |> mapToSignal { peerView, availablePanes, notificationSettingsAndStoriesHidden, status, membersData, currentInvitationsContext, invitations, currentRequestsContext, requests, hasStories, threadData, preferencesView, accountIsPremium, hasSavedMessages, hasSavedMessagesChats, hasSavedMessageTags, isPremiumRequiredForStoryPosting, starsRevenueContextAndStateAndFirstWelcomeMessageText -> Signal<PeerInfoScreenData, NoError> in
+                let (globalNotificationSettings, storiesHidden) = notificationSettingsAndStoriesHidden
+                let hasStories: Bool? = storiesHidden ? false : hasStories
                 let (starsRevenueContextAndState, firstWelcomeMessageText) = starsRevenueContextAndStateAndFirstWelcomeMessageText
 
                 if let group = peerViewMainPeer(peerView) as? TelegramGroup {
@@ -2366,6 +2389,10 @@ func peerInfoScreenData(
                     }
                 }
                                 
+                if storiesHidden {
+                    availablePanes?.removeAll(where: { $0 == .stories || $0 == .storyArchive })
+                }
+
                 var canManageInvitations = false
                 if let group = peerViewMainPeer(peerView) as? TelegramGroup {
                     let previousValue = wasUpgradedGroup.swap(group.migrationReference != nil)

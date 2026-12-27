@@ -113,7 +113,7 @@ final class ContactsControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         
         var contextAction: ((EnginePeer, ASDisplayNode, ContextGesture?, CGPoint?, Bool) -> Void)?
         
-        self.contactListNode = ContactListNode(context: context, presentation: presentation, onlyWriteable: false, isGroupInvitation: false, displaySortOptions: true, contextAction: { peer, node, gesture, location, isStories in
+        self.contactListNode = ContactListNode(context: context, presentation: presentation, onlyWriteable: false, isGroupInvitation: false, displaySortOptions: true, displayMutualContactIndicators: true, contextAction: { peer, node, gesture, location, isStories in
             contextAction?(peer, node, gesture, location, isStories)
         })
         
@@ -468,6 +468,7 @@ final class ContactsControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
             return
         }
         
+        let isStories = isStories && !LocalPrivacySettings.shared.current(accountPeerId: self.context.account.peerId).hideStories
         let items = contactContextMenuItems(context: self.context, peerId: peer.id, contactsController: contactsController, isStories: isStories) |> map { ContextController.Items(content: .list($0)) }
         
         if isStories, let node = node?.subnodes?.first(where: { $0 is ContextExtractedContentContainingNode }) as? ContextExtractedContentContainingNode {

@@ -64,6 +64,7 @@ public struct PeerInfoNavigationFlags: Equatable {
     public var canEdit = false
     /// A channel the account may post stories to (and Premium allows it).
     public var channelCanPostStories = false
+    public var storiesHidden = false
     /// The shared-media pane shown, if any.
     public var paneKey: PeerInfoPaneKey?
     /// Messages or stories selected, or a pane reordering.
@@ -95,7 +96,7 @@ public func peerInfoNavigationButtonSets(_ flags: PeerInfoNavigationFlags) -> (n
     } else if flags.isMyProfile || flags.canEdit {
         normal.right.append(.edit)
     }
-    if flags.channelCanPostStories || flags.isMyProfile {
+    if !flags.storiesHidden && (flags.channelCanPostStories || flags.isMyProfile) {
         normal.right.insert(.postStory, at: 0)
     }
     if flags.isSelectingOrReordering {
@@ -116,7 +117,7 @@ public func peerInfoNavigationButtonSets(_ flags: PeerInfoNavigationFlags) -> (n
                 expanded.right.append(.more)
             }
         case .stories:
-            if flags.isOwnStories {
+            if !flags.storiesHidden && flags.isOwnStories {
                 expanded.right.append(.more)
             }
         case .gifts:

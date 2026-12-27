@@ -5,7 +5,24 @@ import notify
 
 /// Account-local privacy and presentation preferences. These never change server privacy rules or subscriptions.
 public struct LocalPrivacyPreferences: Equatable {
-    public var hideOwnPremium: Bool
+    // nil follows the server. A single value makes the two display switches mutually exclusive.
+    private(set) var premiumOverride: Bool?
+    public var hideOwnPremium: Bool {
+        get { self.premiumOverride == false }
+        set {
+            if newValue { self.premiumOverride = false }
+            else if self.hideOwnPremium { self.premiumOverride = nil }
+        }
+    }
+    public var localPremium: Bool {
+        get { self.premiumOverride == true }
+        set {
+            if newValue { self.premiumOverride = true }
+            else if self.localPremium { self.premiumOverride = nil }
+        }
+    }
+    public var hideStories: Bool
+    public var hideProfileLevel: Bool
     public var hideWhen: Bool
     /// Suppresses only proactive online-status updates, not activity caused by normal account traffic.
     public var ghostMode: Bool
@@ -14,10 +31,13 @@ public struct LocalPrivacyPreferences: Equatable {
     public var suppressTyping: Bool
     public var suppressStoryReads: Bool
     public var scheduleMessages: Bool
+    public var approximateLastSeenEnabled: Bool
     public var approximatePeerIds: Set<EnginePeer.Id>
 
-    public init(hideOwnPremium: Bool = false, hideWhen: Bool = false, ghostMode: Bool = false, forceOffline: Bool = false, suppressReadReceipts: Bool = false, suppressTyping: Bool = false, suppressStoryReads: Bool = false, scheduleMessages: Bool = false, approximatePeerIds: Set<EnginePeer.Id> = []) {
-        self.hideOwnPremium = hideOwnPremium
+    public init(hideOwnPremium: Bool = false, localPremium: Bool = false, hideStories: Bool = false, hideProfileLevel: Bool = false, hideWhen: Bool = false, ghostMode: Bool = false, forceOffline: Bool = false, suppressReadReceipts: Bool = false, suppressTyping: Bool = false, suppressStoryReads: Bool = false, scheduleMessages: Bool = false, approximateLastSeenEnabled: Bool = true, approximatePeerIds: Set<EnginePeer.Id> = []) {
+        self.premiumOverride = hideOwnPremium ? false : (localPremium ? true : nil)
+        self.hideStories = hideStories
+        self.hideProfileLevel = hideProfileLevel
         self.hideWhen = hideWhen
         self.ghostMode = ghostMode
         self.forceOffline = forceOffline
@@ -25,6 +45,7 @@ public struct LocalPrivacyPreferences: Equatable {
         self.suppressTyping = suppressTyping
         self.suppressStoryReads = suppressStoryReads
         self.scheduleMessages = scheduleMessages
+        self.approximateLastSeenEnabled = approximateLastSeenEnabled
         self.approximatePeerIds = approximatePeerIds
     }
 }
@@ -143,6 +164,9 @@ public final class LocalPrivacySettings {
         }
         return LocalPrivacyPreferences(
             hideOwnPremium: stored["hideOwnPremium"] as? Bool ?? false,
+            localPremium: stored["localPremium"] as? Bool ?? false,
+            hideStories: stored["hideStories"] as? Bool ?? false,
+            hideProfileLevel: stored["hideProfileLevel"] as? Bool ?? false,
             hideWhen: stored["hideWhen"] as? Bool ?? false,
             // This deliberately does not import legacy, broader Ghost Mode preferences.
             ghostMode: stored["suppressProactiveOnlineStatus"] as? Bool ?? false,
@@ -151,6 +175,8 @@ public final class LocalPrivacySettings {
             suppressTyping: stored["suppressTyping"] as? Bool ?? false,
             suppressStoryReads: stored["suppressStoryReads"] as? Bool ?? false,
             scheduleMessages: stored["scheduleMessages"] as? Bool ?? false,
+            // Older installs applied the list unconditionally. Never expose a saved list on upgrade.
+            approximateLastSeenEnabled: stored["approximateLastSeenEnabled"] as? Bool ?? true,
             approximatePeerIds: Set(ids)
         )
     }
@@ -174,6 +200,9 @@ public final class LocalPrivacySettings {
         entry.presentationRevision &+= 1
         self.defaults.set([
             "hideOwnPremium": value.hideOwnPremium,
+            "localPremium": value.localPremium,
+            "hideStories": value.hideStories,
+            "hideProfileLevel": value.hideProfileLevel,
             "hideWhen": value.hideWhen,
             "suppressProactiveOnlineStatus": value.ghostMode,
             "forceOffline": value.forceOffline,
@@ -181,6 +210,7 @@ public final class LocalPrivacySettings {
             "suppressTyping": value.suppressTyping,
             "suppressStoryReads": value.suppressStoryReads,
             "scheduleMessages": value.scheduleMessages,
+            "approximateLastSeenEnabled": value.approximateLastSeenEnabled,
             "approximatePeerIds": value.approximatePeerIds.map { String($0.toInt64()) }.sorted()
         ] as [String: Any], forKey: self.key(accountPeerId))
         entry.pendingValue = value
@@ -310,7 +340,7 @@ public func userPresenceActivityUntil(lastActivity: Int32, relativeTo timestamp:
 }
 
 func localPrivacyPresence(_ presence: TelegramUserPresence, preferences: LocalPrivacyPreferences, peerId: EnginePeer.Id, timestamp: Int32, reciprocal: Bool = false) -> LocalPrivacyPresence {
-    let selected = preferences.approximatePeerIds.contains(peerId)
+    let selected = preferences.approximateLastSeenEnabled && preferences.approximatePeerIds.contains(peerId)
     let approximate = selected || reciprocal
     let suppressHidden = selected || preferences.hideWhen
     guard approximate || preferences.hideWhen else {

@@ -283,6 +283,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     
     private var currentStarRating: TelegramStarRating?
     private var currentPendingStarRating: TelegramStarPendingRating?
+    private var hideProfileLevel = false
+    private var localAppearanceDisposable: Disposable?
     
     init(context: AccountContext, controller: PeerInfoScreenImpl, avatarInitiallyExpanded: Bool, isOpenedFromChat: Bool, isMediaOnly: Bool, isSettings: Bool, isMyProfile: Bool, forumTopicThreadId: Int64?, chatLocation: ChatLocation) {
         self.context = context
@@ -456,10 +458,21 @@ final class PeerInfoHeaderNode: ASDisplayNode {
 
             strongSelf.animateOverlaysFadeIn?()
         }
+
+        self.localAppearanceDisposable = (LocalPrivacySettings.shared.signal(accountPeerId: context.account.peerId)
+        |> distinctUntilChanged(isEqual: { lhs, rhs in
+            lhs.hideProfileLevel == rhs.hideProfileLevel && lhs.localPremium == rhs.localPremium && lhs.hideOwnPremium == rhs.hideOwnPremium
+        })
+        |> deliverOnMainQueue).start(next: { [weak self] preferences in
+            guard let self else { return }
+            self.hideProfileLevel = preferences.hideProfileLevel
+            self.requestUpdateLayout?(false)
+        })
     }
     
     deinit {
         self.emojiStatusPackDisposable.dispose()
+        self.localAppearanceDisposable?.dispose()
     }
     
     /// VoiceOver: the avatar, name and status (with the buttons, in `PeerInfoHeaderRegularContentNode`), then the gifts
@@ -1448,7 +1461,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         var subtitleRatingSize: CGSize?
 
-        if let cachedData = cachedData as? CachedUserData, let starRating = cachedData.starRating {
+        if let cachedData = cachedData as? CachedUserData, let starRating = cachedData.starRating,
+           !self.hideProfileLevel || peer?.id == self.context.account.peerId {
             self.currentStarRating = starRating
             self.currentPendingStarRating = cachedData.pendingStarRating
         } else {

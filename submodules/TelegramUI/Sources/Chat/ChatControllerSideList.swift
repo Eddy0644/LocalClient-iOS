@@ -112,7 +112,7 @@ extension ChatControllerImpl {
         if let current = self.sideListPanel {
             panel = current
         } else {
-            let listController = ChatListControllerImpl(context: self.context, location: kind.listLocation, controlsHistoryPreload: false, hideNetworkActivityStatus: true, previewing: false, enableDebugActions: false, isSideList: true)
+            let listController = ChatListControllerImpl(context: self.context, location: kind.listLocation, controlsHistoryPreload: false, hideNetworkActivityStatus: true, previewing: false, isSideList: true)
             self.addChild(listController)
             var showsNewTopicButton = kind.showsNewTopicButton
             if case .forum = kind {
@@ -415,7 +415,7 @@ extension ChatControllerImpl {
         guard let navigationController = self.effectiveNavigationController else {
             return
         }
-        let listController = self.context.sharedContext.makeChatListController(context: self.context, location: .forum(peerId: peerId), controlsHistoryPreload: false, hideNetworkActivityStatus: false, previewing: false, enableDebugActions: false)
+        let listController = self.context.sharedContext.makeChatListController(context: self.context, location: .forum(peerId: peerId), controlsHistoryPreload: false, hideNetworkActivityStatus: false, previewing: false)
         navigationController.replaceController(self, with: listController, animated: false)
     }
 

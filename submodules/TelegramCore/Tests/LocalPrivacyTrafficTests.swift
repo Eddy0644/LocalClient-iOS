@@ -229,6 +229,110 @@ final class LocalPrivacyTrafficTests: XCTestCase {
         try self.acknowledgeScheduledMessage(message, scheduleTime: schedule.scheduleTime)
     }
 
+    func testSendNowReachesTheServerImmediatelyAndTheNextSendIsStillDelayed() throws {
+        LocalPrivacySettings.shared.update(accountPeerId: self.accountId) {
+            $0.scheduleMessages = true
+            $0.suppressReadReceipts = true
+        }
+        let preferences = LocalPrivacySettings.shared.current(accountPeerId: self.accountId)
+        let account = self.makeAccount()
+        self.server.always("messages.sendMessage") { _ in .hold }
+
+        let immediateId = try self.enqueueText(account: account, attributes: [], scheduleMode: .sendNow)
+        XCTAssertEqual(immediateId.namespace, Namespaces.Message.Local)
+        XCTAssertTrue(self.server.waitForRequest("messages.sendMessage", count: 1, timeout: 2))
+        let immediate = try XCTUnwrap(self.fixture.message(immediateId))
+        XCTAssertNil(immediate.scheduleTime)
+        try self.assertTextRequest(immediate, scheduleTime: nil)
+        XCTAssertEqual(LocalPrivacySettings.shared.current(accountPeerId: self.accountId), preferences)
+
+        let serverId = MessageId(peerId: self.peerId, namespace: Namespaces.Message.Cloud, id: 501)
+        XCTAssertTrue(self.server.release("messages.sendMessage", with: .result(StateSyncApi.updateShortSentMessage(id: serverId.id, pts: 101, date: self.network.getApproximateRemoteTimestamp()))))
+        self.fixture.eventually(timeout: 2) { self.fixture.message(serverId) != nil }
+        let accepted = try XCTUnwrap(self.fixture.message(serverId))
+        XCTAssertEqual(accepted.text, immediate.text)
+        XCTAssertFalse(accepted.flags.contains(.Unsent))
+        XCTAssertFalse(accepted.flags.contains(.Failed))
+        XCTAssertNil(self.fixture.message(immediateId))
+
+        let delayedId = try self.enqueueText(account: account, attributes: [])
+        XCTAssertEqual(delayedId.namespace, Namespaces.Message.ScheduledLocal)
+        XCTAssertTrue(self.server.waitForRequest("messages.sendMessage", count: 2, timeout: 2))
+        let delayed = try XCTUnwrap(self.fixture.message(delayedId))
+        let schedule = try XCTUnwrap(localPrivacyAutomaticSchedule(delayed.attributes))
+        XCTAssertTrue((10 ... 20).contains(try XCTUnwrap(schedule.automaticDelay)))
+        try self.assertTextRequest(delayed, scheduleTime: schedule.scheduleTime, requestIndex: 1)
+        try self.acknowledgeScheduledMessage(delayed, scheduleTime: schedule.scheduleTime)
+        XCTAssertEqual(LocalPrivacySettings.shared.current(accountPeerId: self.accountId), preferences)
+    }
+
+    func testSendNowCoversTheWholeRichTextAndForwardBatchAndRetainsPaidAuthorization() throws {
+        LocalPrivacySettings.shared.update(accountPeerId: self.accountId) {
+            $0.scheduleMessages = true
+            $0.suppressReadReceipts = true
+        }
+        let preferences = LocalPrivacySettings.shared.current(accountPeerId: self.accountId)
+        let sourceId = MessageId(peerId: self.peerId, namespace: Namespaces.Message.Cloud, id: 43)
+        self.store(id: sourceId, attributes: [])
+        let account = self.makeAccount()
+        self.server.always("messages.sendMessage") { _ in .hold }
+        self.server.always("messages.forwardMessages") { _ in .hold }
+        let richText = RichTextMessageAttribute(instantPage: InstantPage(blocks: [.header(.plain("Rich send")), .paragraph(.bold(.plain("Keep formatting")))], media: [:], isComplete: true, rtl: false, url: "", views: nil), fullInstantPage: nil)
+        let messages: [EnqueueMessage] = [
+            .message(text: "Paid send", attributes: [PaidStarsMessageAttribute(stars: StarsAmount(value: 3, nanos: 0), postponeSending: false)], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: 81, bubbleUpEmojiOrStickersets: []),
+            .message(text: "", attributes: [richText], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: 82, bubbleUpEmojiOrStickersets: []),
+            .forward(source: sourceId, threadId: nil, grouping: .auto, attributes: [], correlationId: 83)
+        ]
+        let ids = try XCTUnwrap(self.fixture.wait(enqueueMessages(account: account, peerId: self.peerId, messages: messages, scheduleMode: .sendNow), timeout: 2))
+        XCTAssertEqual(ids.compactMap { $0?.namespace }, Array(repeating: Namespaces.Message.Local, count: 3))
+        let stored = try ids.map { try XCTUnwrap(self.fixture.message(try XCTUnwrap($0))) }
+        XCTAssertEqual(stored.map { $0.attributes.compactMap { $0 as? OutgoingMessageInfoAttribute }.first?.correlationId }, [81, 82, 83])
+        for message in stored {
+            XCTAssertNil(message.scheduleTime)
+            XCTAssertFalse(message.flags.contains(.Failed))
+        }
+        XCTAssertTrue(self.server.waitForRequest("messages.sendMessage", count: 2, timeout: 2))
+        XCTAssertTrue(self.server.waitForRequest("messages.forwardMessages", count: 1, timeout: 2))
+        try self.assertTextRequest(stored[0], scheduleTime: nil, requestIndex: 0)
+        try self.assertTextRequest(stored[1], scheduleTime: nil, requestIndex: 1)
+        XCTAssertEqual(stored[1].attributes.compactMap { $0 as? RichTextMessageAttribute }.first, richText)
+        let forwardedUniqueId = try XCTUnwrap(stored[2].attributes.compactMap { $0 as? OutgoingMessageInfoAttribute }.first?.uniqueId)
+        let inputPeer = Api.InputPeer.inputPeerUser(.init(userId: self.peerId.id._internalGetInt64Value(), accessHash: 42))
+        let request = Api.functions.messages.forwardMessages(flags: 0, fromPeer: inputPeer, id: [sourceId.id], randomId: [forwardedUniqueId], toPeer: inputPeer, topMsgId: nil, replyTo: nil, scheduleDate: nil, scheduleRepeatPeriod: nil, sendAs: nil, quickReplyShortcut: nil, effect: nil, videoTimestamp: nil, allowPaidStars: nil, suggestedPost: nil)
+        XCTAssertEqual(self.server.requests.filter { $0.name == "messages.forwardMessages" }.map(\.payload), [request.1.makeData()])
+        XCTAssertEqual(LocalPrivacySettings.shared.current(accountPeerId: self.accountId), preferences)
+    }
+
+    func testSendNowDoesNotRemoveManualDatesOrRepeatPeriods() throws {
+        LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0.scheduleMessages = true }
+        let account = self.makeAccount()
+        self.server.always("messages.sendMessage") { _ in .hold }
+        let dates = [self.network.getApproximateRemoteTimestamp() + 3600, scheduleWhenOnlineTimestamp]
+        for (index, date) in dates.enumerated() {
+            let repeatPeriod: Int32? = index == 0 ? 86400 : nil
+            let id = try self.enqueueText(account: account, attributes: [OutgoingScheduleInfoMessageAttribute(scheduleTime: date, repeatPeriod: repeatPeriod)], scheduleMode: .sendNow)
+            XCTAssertEqual(id.namespace, Namespaces.Message.ScheduledLocal)
+            XCTAssertTrue(self.server.waitForRequest("messages.sendMessage", count: index + 1, timeout: 2))
+            let stored = try XCTUnwrap(self.fixture.message(id))
+            XCTAssertNil(localPrivacyAutomaticSchedule(stored.attributes))
+            XCTAssertEqual(stored.scheduleTime, date)
+            XCTAssertEqual(stored.attributes.compactMap { $0 as? OutgoingScheduleInfoMessageAttribute }.first?.repeatPeriod, repeatPeriod)
+            try self.assertTextRequest(stored, scheduleTime: date, requestIndex: index)
+        }
+    }
+
+    func testSilentSendStillUsesAutomaticScheduling() throws {
+        LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0.scheduleMessages = true }
+        let account = self.makeAccount()
+        self.server.on("messages.sendMessage", .hold)
+        let id = try self.enqueueText(account: account, attributes: [NotificationInfoMessageAttribute(flags: .muted)])
+        XCTAssertEqual(id.namespace, Namespaces.Message.ScheduledLocal)
+        XCTAssertTrue(self.server.waitForRequest("messages.sendMessage", timeout: 2))
+        let stored = try XCTUnwrap(self.fixture.message(id))
+        let schedule = try XCTUnwrap(localPrivacyAutomaticSchedule(stored.attributes))
+        try self.assertTextRequest(stored, scheduleTime: schedule.scheduleTime)
+    }
+
     func testManualSendDateIsNotReplacedByTheAutomaticDelay() throws {
         LocalPrivacySettings.shared.update(accountPeerId: self.accountId) { $0.scheduleMessages = true }
         let account = self.makeAccount()
@@ -320,16 +424,33 @@ final class LocalPrivacyTrafficTests: XCTestCase {
         return account
     }
 
-    private func enqueueText(account: Account, attributes: [MessageAttribute]) throws -> MessageId {
+    private func enqueueText(account: Account, attributes: [MessageAttribute], scheduleMode: EnqueueMessageScheduleMode = .standard) throws -> MessageId {
         let message = EnqueueMessage.message(text: "Delayed message", attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
-        let ids = try XCTUnwrap(self.fixture.wait(enqueueMessages(account: account, peerId: self.peerId, messages: [message]), timeout: 2))
+        let ids = try XCTUnwrap(self.fixture.wait(enqueueMessages(account: account, peerId: self.peerId, messages: [message], scheduleMode: scheduleMode), timeout: 2))
         return try XCTUnwrap(ids.first ?? nil)
     }
 
-    private func assertTextRequest(_ message: Message, scheduleTime: Int32) throws {
+    private func assertTextRequest(_ message: Message, scheduleTime: Int32?, requestIndex: Int? = nil) throws {
         let uniqueId = try XCTUnwrap(message.attributes.compactMap { $0 as? OutgoingMessageInfoAttribute }.first?.uniqueId)
-        let request = Api.functions.messages.sendMessage(flags: (1 << 7) | (1 << 10), peer: .inputPeerUser(.init(userId: self.peerId.id._internalGetInt64Value(), accessHash: 42)), replyTo: nil, message: message.text, randomId: uniqueId, replyMarkup: nil, entities: nil, scheduleDate: scheduleTime, scheduleRepeatPeriod: nil, sendAs: nil, quickReplyShortcut: nil, effect: nil, allowPaidStars: nil, suggestedPost: nil, richMessage: nil)
-        XCTAssertEqual(self.server.requests.filter { $0.name == "messages.sendMessage" }.map(\.payload), [request.1.makeData()])
+        let repeatPeriod = message.attributes.compactMap { $0 as? OutgoingScheduleInfoMessageAttribute }.first?.repeatPeriod
+        let richMessage = message.attributes.compactMap { $0 as? RichTextMessageAttribute }.first?.apiInputRichMessage(users: [])
+        let paidStars = message.attributes.compactMap { $0 as? PaidStarsMessageAttribute }.first?.stars.value
+        let isSilent = message.attributes.compactMap { $0 as? NotificationInfoMessageAttribute }.contains(where: { $0.flags.contains(.muted) })
+        var flags: Int32 = 1 << 7
+        if scheduleTime != nil { flags |= 1 << 10 }
+        if repeatPeriod != nil { flags |= 1 << 24 }
+        if richMessage != nil { flags |= 1 << 23 }
+        if paidStars != nil { flags |= 1 << 21 }
+        if isSilent { flags |= 1 << 5 }
+        let request = Api.functions.messages.sendMessage(flags: flags, peer: .inputPeerUser(.init(userId: self.peerId.id._internalGetInt64Value(), accessHash: 42)), replyTo: nil, message: message.text, randomId: uniqueId, replyMarkup: nil, entities: nil, scheduleDate: scheduleTime, scheduleRepeatPeriod: repeatPeriod, sendAs: nil, quickReplyShortcut: nil, effect: nil, allowPaidStars: paidStars, suggestedPost: nil, richMessage: richMessage)
+        let requests = self.server.requests.filter { $0.name == "messages.sendMessage" }
+        if let requestIndex {
+            XCTAssertGreaterThan(requests.count, requestIndex)
+            guard requests.indices.contains(requestIndex) else { return }
+            XCTAssertEqual(requests[requestIndex].payload, request.1.makeData())
+        } else {
+            XCTAssertEqual(requests.map(\.payload), [request.1.makeData()])
+        }
     }
 
     private func acknowledgeScheduledMessage(_ message: Message, scheduleTime: Int32) throws {

@@ -179,7 +179,8 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
     
     public var presentationArguments: Any?
     
-    public var tabBarItemDebugTapAction: (() -> Void)?
+    /// Fires once in a continuous burst of taps on this tab, without delaying normal selection.
+    public var tabBarItemRepeatedTapAction: (count: Int, action: () -> Void)?
     
     public private(set) var modalStyleOverlayTransitionFactor: CGFloat = 0.0
     public var modalStyleOverlayTransitionFactorUpdated: ((ContainedViewLayoutTransition) -> Void)?

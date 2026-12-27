@@ -2,6 +2,8 @@ import UIKit
 import Display
 import ItemListUI
 import NavigationBarNode
+import HarnessAppContext
+import TabBarUI
 @testable import SettingsUI
 import TelegramCore
 import TelegramPresentationData
@@ -51,6 +53,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 @objc(SceneDelegate)
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var accountDisposable: Disposable?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
@@ -62,7 +65,17 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
         let dark = argument("-theme", fallback: "light") == "dark"
         let window = UIWindow(windowScene: scene)
         window.overrideUserInterfaceStyle = dark ? .dark : .light
-        if argument("-proof", fallback: "settings") == "member-presence" {
+        let proof = argument("-proof", fallback: "settings")
+        if proof == "controls" {
+            window.rootViewController = UIViewController()
+            let language = argument("-language", fallback: "en")
+            self.accountDisposable = (HarnessAccount.make() |> deliverOnMainQueue).start(next: { [weak window] account in
+                let settings = HarnessSettings()
+                settings.useDarkTheme = dark
+                let context = HarnessAccountContext(account: account, settings: settings)
+                window?.rootViewController = SettingsHost(language: language, dark: dark, accountPeerId: account.account.peerId, optionalRows: dark, controls: context)
+            })
+        } else if proof == "member-presence" {
             window.rootViewController = MemberPresenceProofHost(dark: dark, selectedApproximation: argument("-approximation", fallback: "native") == "selected", useSearchResults: argument("-surface", fallback: "pane") == "search")
         } else {
             window.rootViewController = SettingsHost(
@@ -83,7 +96,7 @@ private final class SettingsHost: UIViewController {
     private let navigation: NavigationController
     private let themedStatusBarStyle: UIStatusBarStyle
 
-    init(language: String, dark: Bool, accountPeerId: EnginePeer.Id, optionalRows: Bool) {
+    init(language: String, dark: Bool, accountPeerId: EnginePeer.Id, optionalRows: Bool, controls: HarnessAccountContext? = nil) {
         self.themedStatusBarStyle = dark ? .lightContent : .darkContent
         let theme = dark ? defaultDarkPresentationTheme : defaultPresentationTheme
         let strings = PresentationStrings(primaryComponent: PresentationStrings.Component(languageCode: language, localizedName: language, pluralizationRulesCode: nil, dict: [:]), secondaryComponent: defaultPresentationStrings.primaryComponent, groupingSeparator: ",")
@@ -96,7 +109,7 @@ private final class SettingsHost: UIViewController {
             alert.addAction(UIAlertAction(title: "OK", style: .default))
             self?.present(alert, animated: true)
         }
-        let parent = privacyMenuController(presentation: presentation, optionalRows: optionalRows, accountRequired: accountRequired, openLocalPrivacy: { [weak self] in
+        let openLocalPrivacy: () -> Void = { [weak self] in
             let settings = LocalPrivacySettings.shared
             let controller = localPrivacySettingsController(
                 presentationData: presentation,
@@ -106,8 +119,19 @@ private final class SettingsHost: UIViewController {
                 selectPeers: nil
             )
             self?.navigation.pushViewController(controller, animated: true)
-        })
-        self.navigation.setViewControllers([parent], animated: false)
+        }
+        let parent = privacyMenuController(presentation: presentation, optionalRows: optionalRows, accountRequired: accountRequired, openLocalPrivacy: openLocalPrivacy)
+        if let controls {
+            let tabs = TabBarControllerImpl(theme: theme, strings: strings)
+            let chats = ChatsControlsProof(context: controls, strings: strings)
+            chats.tabBarItemRepeatedTapAction = (5, openLocalPrivacy)
+            let contacts = ContactsControlsProof(context: controls, strings: strings)
+            parent.tabBarItem = UITabBarItem(title: "Settings", image: UIImage(systemName: "gearshape"), tag: 2)
+            tabs.setControllers([contacts, chats, parent], selectedIndex: 1)
+            self.navigation.setViewControllers([tabs], animated: false)
+        } else {
+            self.navigation.setViewControllers([parent], animated: false)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

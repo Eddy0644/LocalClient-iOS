@@ -620,7 +620,7 @@ extension ChatControllerImpl {
                 }
             case .movedToForumTopics:
                 if let peerView = contentData.state.peerView, let navigationController = self.effectiveNavigationController {
-                    let chatListController = self.context.sharedContext.makeChatListController(context: self.context, location: .forum(peerId: peerView.peerId), controlsHistoryPreload: false, hideNetworkActivityStatus: false, previewing: false, enableDebugActions: false)
+                    let chatListController = self.context.sharedContext.makeChatListController(context: self.context, location: .forum(peerId: peerView.peerId), controlsHistoryPreload: false, hideNetworkActivityStatus: false, previewing: false)
                     navigationController.replaceController(self, with: chatListController, animated: true)
                 }
             case .dismiss:
@@ -1032,7 +1032,7 @@ extension ChatControllerImpl {
                 return (transition, nil)
             }
         
-        self.chatDisplayNode.sendMessages = { [weak self] messages, silentPosting, scheduleTime, repeatPeriod, isAnyMessageTextPartitioned, postpone in
+        self.chatDisplayNode.sendMessages = { [weak self] messages, silentPosting, scheduleTime, repeatPeriod, isAnyMessageTextPartitioned, postpone, scheduleMode in
             guard let strongSelf = self else {
                 return
             }
@@ -1124,7 +1124,7 @@ extension ChatControllerImpl {
                         
                         var signals: [Signal<[EngineMessage.Id?], NoError>] = []
                         for messagesGroup in forwardedMessages {
-                            signals.append(enqueueMessages(account: strongSelf.context.account, peerId: peerId, messages: messagesGroup))
+                            signals.append(enqueueMessages(account: strongSelf.context.account, peerId: peerId, messages: messagesGroup, scheduleMode: scheduleMode))
                         }
                         signal = combineLatest(signals)
                         |> map { results in
@@ -1147,7 +1147,7 @@ extension ChatControllerImpl {
                             }
                         }
                         
-                        signal = enqueueMessages(account: strongSelf.context.account, peerId: peerId, messages: transformedMessages)
+                        signal = enqueueMessages(account: strongSelf.context.account, peerId: peerId, messages: transformedMessages, scheduleMode: scheduleMode)
                     }
                     
                     strongSelf.beginSendCompletion(sendCompletion)

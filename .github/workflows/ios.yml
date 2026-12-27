@@ -60,13 +60,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for TARGET in \
-            //Tests/ChatLifecycleHarness:ChatSendCompletionTests \
-            //Tests/ChatLifecycleHarness:ChatLifecycleUITests \
-            //submodules/Display:WindowKeyboardLayoutTests \
-            //submodules/Display:WindowKeyboardLayoutIPadTests \
-            //submodules/TelegramCore:ChatContextResultWidgetTests \
-            //submodules/TelegramCore:LocalPrivacySettingsTests; do
+          TARGETS=(
+            //Tests/ChatLifecycleHarness:ChatSendCompletionTests
+            //Tests/ChatLifecycleHarness:ChatLifecycleUITests
+            //Tests/LocalSettingsHarness:LocalSettingsUITests
+            //submodules/Display:WindowKeyboardLayoutTests
+            //submodules/Display:WindowKeyboardLayoutIPadTests
+            //submodules/TelegramCore:ChatContextResultWidgetTests
+            //submodules/TelegramCore:LocalPrivacySettingsTests
+            //submodules/SettingsUI:SettingsUITests
+            //submodules/TelegramStringFormatting:TelegramStringFormattingTests
+            //submodules/TelegramUI/Components/ChatControllerInteraction:ChatControllerInteractionTests
+            //submodules/ContactsPeerItem:ContactsPeerItemTests
+            //submodules/ChatListUI:ChatListUITests
+            //submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode:PeerInfoPaneNodeTests
+          )
+          printf '%s\n' "${TARGETS[@]}" > "$RUNNER_TEMP/native-targets"
+          for TARGET in "${TARGETS[@]}"; do
             python3 -u build-system/Make/Make.py \
               --bazelUserRoot="$RUNNER_TEMP/bazel" build --continueOnError \
               --configurationPath=build-input/ci-configuration.json \
@@ -81,15 +91,11 @@ jobs:
           set -euo pipefail
           "$BAZEL_BINARY" --output_user_root="$RUNNER_TEMP/bazel" shutdown
           INPUTS=()
-          for TARGET in \
-            Tests/ChatLifecycleHarness/ChatSendCompletionTests \
-            Tests/ChatLifecycleHarness/ChatLifecycleUITests \
-            submodules/Display/WindowKeyboardLayoutTests \
-            submodules/Display/WindowKeyboardLayoutIPadTests \
-            submodules/TelegramCore/ChatContextResultWidgetTests \
-            submodules/TelegramCore/LocalPrivacySettingsTests; do
+          while read -r LABEL; do
+            TARGET=${LABEL#//}
+            TARGET=${TARGET/:/\/}
             INPUTS+=("bazel-bin/$TARGET" "bazel-bin/$TARGET.runfiles")
-          done
+          done < "$RUNNER_TEMP/native-targets"
           # Dereference Bazel's build-machine symlinks; include only declared test runfiles.
           tar -czhf "$RUNNER_TEMP/native-tests.tar.gz" "${INPUTS[@]}"
 
@@ -120,15 +126,22 @@ jobs:
 
   native_tests:
     needs: build_native_tests
-    runs-on: ${{ (matrix.suite == 'core' || matrix.suite == 'window') && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     env:
       EXECUTION_XCODE_VERSION: '26.6'
-      EXECUTION_SIMULATOR_RUNTIME: ${{ (matrix.suite == 'core' || matrix.suite == 'window') && 'com.apple.CoreSimulator.SimRuntime.iOS-27-0' || 'com.apple.CoreSimulator.SimRuntime.iOS-26-5' }}
+      EXECUTION_SIMULATOR_RUNTIME: ${{ matrix.runner == 'xcode-27' && 'com.apple.CoreSimulator.SimRuntime.iOS-27-0' || 'com.apple.CoreSimulator.SimRuntime.iOS-26-5' }}
     strategy:
       fail-fast: false
       matrix:
-        suite: [core, window, completion, surface]
+        include:
+          - {suite: core, runner: xcode-27}
+          - {suite: window, runner: xcode-27}
+          - {suite: presentation, runner: xcode-27}
+          - {suite: completion, runner: macos-26}
+          - {suite: surface, runner: macos-26}
+          - {suite: controls, runner: macos-26}
+          - {suite: lists, runner: macos-26}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -140,13 +153,13 @@ jobs:
 
       - name: Select toolchain
         run: |
-          if [ "${{ matrix.suite }}" = core ] || [ "${{ matrix.suite }}" = window ]; then
+          if [ "${{ matrix.runner }}" = xcode-27 ]; then
             EXECUTION_XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
             echo "EXECUTION_XCODE_VERSION=$EXECUTION_XCODE_VERSION" >> "$GITHUB_ENV"
           fi
           sudo xcode-select -s "/Applications/Xcode_${EXECUTION_XCODE_VERSION}.app/Contents/Developer"
           xcodebuild -version
-          if [ "${{ matrix.suite }}" = core ] || [ "${{ matrix.suite }}" = window ]; then
+          if [ "${{ matrix.runner }}" = xcode-27 ]; then
             test -d "$(xcode-select -p)/../Applications/DeviceHub.app"
           else
             test -d "$(xcode-select -p)/Applications/Simulator.app"
@@ -186,7 +199,7 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
-          if [ "${{ matrix.suite }}" = core ] || [ "${{ matrix.suite }}" = window ]; then
+          if [ "${{ matrix.runner }}" = xcode-27 ]; then
             open -a "$(xcode-select -p)/../Applications/DeviceHub.app" "devices://device/open?id=$DEVICE"
           else
             open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$DEVICE"
@@ -207,16 +220,14 @@ jobs:
             fi
           fi
 
-      - name: Check send acceptance
+      - name: Check local policy, presence, Stories and send acceptance
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.simulator.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
           python3 -u build-system/run_prebuilt_ios_test.py \
             //submodules/TelegramCore:LocalPrivacySettingsTests "$CI_SIMULATOR_UDID" --timeout=300 \
-            --xcode-version="$EXECUTION_XCODE_VERSION" \
-            --filter=LocalPrivacyTrafficTests \
-            --output=bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests/traffic 2>&1 | tee "$RUNNER_TEMP/build.log"
+            --xcode-version="$EXECUTION_XCODE_VERSION" 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Check inline-result acceptance
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.simulator.outcome == 'success' }}
@@ -226,6 +237,27 @@ jobs:
           python3 -u build-system/run_prebuilt_ios_test.py \
             //submodules/TelegramCore:ChatContextResultWidgetTests "$CI_SIMULATOR_UDID" --timeout=300 \
             --xcode-version="$EXECUTION_XCODE_VERSION" 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Check local presentation and menu decisions
+        if: ${{ !cancelled() && (matrix.suite == 'presentation' || matrix.suite == 'lists') && steps.simulator.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          check() {
+            python3 -u build-system/run_prebuilt_ios_test.py "$1" "$CI_SIMULATOR_UDID" --timeout=300 \
+              --filter="$2" --xcode-version="$EXECUTION_XCODE_VERSION" 2>&1 | tee -a "$RUNNER_TEMP/build.log" || FAILED=1
+          }
+          FAILED=0
+          if [ "${{ matrix.suite }}" = presentation ]; then
+            check //submodules/SettingsUI:SettingsUITests LocalSettingsStringsTests
+            check //submodules/TelegramStringFormatting:TelegramStringFormattingTests PresenceActivityTests
+          else
+            check //submodules/TelegramUI/Components/ChatControllerInteraction:ChatControllerInteractionTests ChatSendMessageSendNowAvailabilityTests
+            check //submodules/ContactsPeerItem:ContactsPeerItemTests MutualContactIndicatorTests
+            check //submodules/ChatListUI:ChatListUITests ChatListNavigationOffsetTests
+            check //submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode:PeerInfoPaneNodeTests PeerInfoNavigationButtonSetsTests
+          fi
+          exit "$FAILED"
 
       - name: Check window keyboard geometry
         if: ${{ !cancelled() && matrix.suite == 'window' && steps.simulator.outcome == 'success' }}
@@ -261,6 +293,18 @@ jobs:
             //Tests/ChatLifecycleHarness:ChatLifecycleUITests "$CI_SIMULATOR_UDID" --timeout=900 \
             --xcode-version="$EXECUTION_XCODE_VERSION" 2>&1 | tee "$RUNNER_TEMP/build.log"
 
+      - name: Check live tabs, local controls, send menu, profile and contacts
+        id: local_controls
+        if: ${{ !cancelled() && matrix.suite == 'controls' && steps.simulator.outcome == 'success' }}
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash build-system/capture_local_settings.sh "$RUNNER_TEMP/local-settings-proof" "$CI_SIMULATOR_UDID" -- \
+            python3 -u build-system/run_prebuilt_ios_test.py \
+            //Tests/LocalSettingsHarness:LocalSettingsUITests "$CI_SIMULATOR_UDID" --timeout=900 \
+            --filter=LocalControlsUITests --xcode-version="$EXECUTION_XCODE_VERSION" 2>&1 | tee "$RUNNER_TEMP/build.log"
+
       - name: Release settings simulator
         if: always() && env.CI_SIMULATOR_UDID != ''
         run: |
@@ -276,17 +320,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload local controls proof
+        uses: actions/upload-artifact@v4
+        if: always() && steps.local_controls.outcome != 'skipped' && matrix.suite == 'controls'
+        with:
+          name: local-settings-proof-${{ github.run_number }}
+          path: ${{ runner.temp }}/local-settings-proof
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload failed policy evidence
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: policy-failure-${{ matrix.suite }}-${{ github.run_number }}
           path: |
-            bazel-testlogs/submodules/TelegramCore/LocalPrivacySettingsTests
-            bazel-testlogs/submodules/TelegramCore/ChatContextResultWidgetTests
-            bazel-testlogs/submodules/Display/WindowKeyboardLayoutTests
-            bazel-testlogs/Tests/ChatLifecycleHarness/ChatSendCompletionTests
-            bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests
+            bazel-testlogs
             ${{ runner.temp }}/chat-lifecycle-proof/runtime
           if-no-files-found: warn
           retention-days: 7
@@ -415,7 +464,7 @@ jobs:
             --codesigningInformationPath=build-input/codesigning \
             --configuration=release_arm64 \
             --buildNumber="$((GITHUB_RUN_NUMBER + 27))" 2>&1 | tee "$RUNNER_TEMP/build.log"
-          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/tg6LocalClient.ipa
+          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/tg7LocalClient.ipa
 
       - uses: actions/upload-artifact@v4
         with:

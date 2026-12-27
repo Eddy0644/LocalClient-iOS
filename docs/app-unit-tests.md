@@ -9,7 +9,8 @@ It also exercises the real account presence manager: persisted startup, live tog
 account isolation, cancellation of online requests/refreshes, and coalesced activity-triggered offline updates.
 `LocalPrivacyTrafficTests` uses real Network serialization with ScriptedServer to check receipt cancellation and
 no replay after disabling protection, and real Postbox for local content consumption, view-once expiry, resumed
-ordinary receipts, and persisted schedule rebasing after uploads. These are deterministic transport regressions,
+ordinary receipts, and persisted schedule rebasing after uploads. Send Now must omit the automatic schedule for
+the whole batch but leave manual dates, repeat periods, paid authorization and later delayed sends intact. These are deterministic transport regressions,
 including actual Account enqueue/PendingMessageManager sends with their serialized scheduled date, scripted
 scheduled-message acknowledgements persisted in ScheduledCloud, unchanged manual schedules, and unsupported bot sends
 failing without an immediate RPC; not authenticated Telegram-server
@@ -22,20 +23,21 @@ test can remove storage; draining Postbox or MediaBox does not drain that separa
 finish queued transactions and cancel remaining pending sends during teardown. Failed CI policy tests preserve raw xcresult directories as well as
 the test log and outputs archive, since a native crash can prevent the archive from being finalized.
 CI builds the focused targets first and exports their generated launchers and dereferenced runfiles. Separate fresh
-free macOS jobs for Core acceptance, iPhone window geometry, send completion, the recorded chat surface, and iPad
+free macOS jobs for Core acceptance, iPhone window geometry, send completion, presentation, lists, both recorded surfaces, and iPad
 window geometry restore them and invoke the unmodified rules_apple launchers through `build-system/run_prebuilt_ios_test.py`.
 No compiler or Bazel server runs on that test machine, and the retained artifact permits rerunning only the failed test
 job. All independent focused checks still run after a failure; any failure blocks the separate device archive job.
 Compilation, device packaging, Core acceptance, and iPhone/iPad window geometry retain `versions.json`'s Xcode 27.1 on
-`xcode-27`; Core and both window geometry jobs use the preinstalled iOS 27.0 runtime. The other two fresh execution workers use
+`xcode-27`; Core, presentation and both window geometry jobs use the preinstalled iOS 27.0 runtime. The other execution workers use
 `macos-26`, Xcode 26.6 and the preinstalled iOS 26.5 runtime; every prebuilt invocation selects its execution
 toolchain explicitly.
 Host search indexing is disabled and verified on `/` and `/System/Volumes/Data` before
-restoring the large runfiles tree, without deleting an index or modifying mounted simulator volumes. All 50 native
-cases and both recorded backend cases still gate the device archive. The temporary resource experiment's
+restoring the large runfiles tree, without deleting an index or modifying mounted simulator volumes. The full hosted
+local-policy target, menu/contacts/Stories decisions, the recorded controls surface, the original window and send
+cases and both recorded chat backends gate the device archive. The temporary resource experiment's
 50%-idle criterion is not a release requirement or a claim of CPU headroom; its failed outcome remains preserved.
 This keeps compiler/server memory and post-build machine state separate from native test execution;
-it does not change XCTest filters or medium/large target deadlines (300/900 seconds). Send completion uses native
+medium/large target deadlines remain 300/900 seconds. Send completion uses native
 hostless XCTest because its state and codec tests need no application lifecycle. Hosted targets retain the runner's
 default 150-second startup watchdog. No assertion failure is retried.
 Core's execution cohort follows [the unchanged-binary control 49127239852](https://github.com/Eddy0644/LocalClient-iOS/actions/runs/49127239852):
@@ -99,6 +101,10 @@ simulator at its native variable frame rate during the test and preserves visual
 should be visible without scrolling, opening and closing the page should not clip or duplicate rows, and all six
 privacy switches should remain visible and update independently in English/Chinese and light/dark appearances. Fixture
 settings rendering is not evidence of an authenticated account or an iOS 15 device launch.
+The release run selects `LocalControlsUITests`: four Chats taps must stay put, and bursts of five, eight, nine or
+ten must open one Local Privacy page. Check the live story header, Send Now menu, profile rating and mutual flags
+before and after changing settings. The tab controller, menu, header and contact rows are production components;
+the sample data, long-press source and action readout are fixtures. Network serialization is tested separately.
 The exporter works on a writable copy of Bazel's read-only xcresult, retaining the original test failure status.
 Failed runs preserve the result bundle, accessibility tap coordinates, and native touch-routing diagnostics; these
 observations do not change the switch or write preferences on the test's behalf.

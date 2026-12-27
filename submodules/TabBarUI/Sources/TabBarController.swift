@@ -136,7 +136,26 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         }
     }
     
-    private var debugTapCounter: (Double, Int) = (0.0, 0)
+    private var repeatedTap: (controller: ObjectIdentifier, time: Double, count: Int)?
+
+    private func handleRepeatedTap(on controller: ViewController) -> Bool {
+        guard let shortcut = controller.tabBarItemRepeatedTapAction else {
+            self.repeatedTap = nil
+            return false
+        }
+        let now = CACurrentMediaTime()
+        let id = ObjectIdentifier(controller)
+        var count = 1
+        if let previous = self.repeatedTap, previous.controller == id, now - previous.time <= 0.4 {
+            count += previous.count
+        }
+        self.repeatedTap = (id, now, count)
+        if count == shortcut.count {
+            shortcut.action()
+        }
+        // Consume the tail too: ten rapid taps must not push a five-tap destination twice.
+        return count >= shortcut.count
+    }
     
     public func frameForControllerTab(controller: ViewController) -> CGRect? {
         if let index = self.controllers.firstIndex(of: controller) {
@@ -168,26 +187,15 @@ open class TabBarControllerImpl: ViewController, TabBarController {
     override open func loadDisplayNode() {
         self.displayNode = TabBarControllerNode(theme: self.theme, strings: self.strings, itemSelected: { [weak self] index, longTap, itemNodes in
             if let strongSelf = self {
-                if longTap, let controller = strongSelf.controllers[index] as? TabBarContainedController {
-                    controller.presentTabBarPreviewingController(sourceNodes: itemNodes)
+                let controller = strongSelf.controllers[index]
+                if longTap {
+                    strongSelf.repeatedTap = nil
+                    if let controller = controller as? TabBarContainedController {
+                        controller.presentTabBarPreviewingController(sourceNodes: itemNodes)
+                        return
+                    }
+                } else if strongSelf.handleRepeatedTap(on: controller) {
                     return
-                }
-
-                let timestamp = CACurrentMediaTime()
-                if strongSelf.debugTapCounter.0 < timestamp - 0.4 {
-                    strongSelf.debugTapCounter.0 = timestamp
-                    strongSelf.debugTapCounter.1 = 0
-                }
-                    
-                if strongSelf.debugTapCounter.0 >= timestamp - 0.4 {
-                    strongSelf.debugTapCounter.0 = timestamp
-                    strongSelf.debugTapCounter.1 += 1
-                }
-                
-                if strongSelf.debugTapCounter.1 >= 10 {
-                    strongSelf.debugTapCounter.1 = 0
-                    
-                    strongSelf.controllers[index].tabBarItemDebugTapAction?()
                 }
                 
                 if let validLayout = strongSelf.validLayout {
@@ -208,10 +216,10 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                         updatedLayout.intrinsicInsets.bottom = tabBarHeight
                     }
                     
-                    strongSelf.controllers[index].containerLayoutUpdated(updatedLayout, transition: .immediate)
+                    controller.containerLayoutUpdated(updatedLayout, transition: .immediate)
                 }
                 let startTime = CFAbsoluteTimeGetCurrent()
-                strongSelf.pendingControllerDisposable.set((strongSelf.controllers[index].ready.get()
+                strongSelf.pendingControllerDisposable.set((controller.ready.get()
                 |> deliverOnMainQueue).start(next: { _ in
                     if let strongSelf = self {
                         let readyTime = CFAbsoluteTimeGetCurrent() - startTime
@@ -246,6 +254,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                 return
             }
             if index >= 0 && index < self.tabBarControllerNode.tabBarItems.count {
+                self.repeatedTap = nil
                 self.controllers[index].tabBarItemPerformDoubleTapAction()
             }
         }, contextAction: { [weak self] index, view, gesture in
@@ -253,6 +262,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                 return
             }
             if index >= 0 && index < strongSelf.tabBarControllerNode.tabBarItems.count {
+                strongSelf.repeatedTap = nil
                 strongSelf.controllers[index].tabBarItemContextAction(sourceView: view, gesture: gesture)
             }
         }, swipeAction: { [weak self] index, direction in
@@ -260,6 +270,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                 return
             }
             if index >= 0 && index < strongSelf.tabBarControllerNode.tabBarItems.count {
+                strongSelf.repeatedTap = nil
                 strongSelf.controllers[index].tabBarItemSwipeAction(direction: direction)
             }
         }, toolbarActionSelected: { [weak self] action in

@@ -50,6 +50,7 @@ swift_library(
     ]),
     deps = [
         ":ContactsPeerItem",
+        "//submodules/TelegramCore:TelegramCore",
     ],
 )
 

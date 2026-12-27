@@ -17,6 +17,19 @@ import WallpaperBackgroundNode
 import AnimationCache
 import MultiAnimationRenderer
 
+/// Only the ordinary composer offers the one-shot automatic-delay override.
+public func chatSendMessageSendNowAvailable(automaticSchedulingEnabled: Bool, subject: ChatControllerSubject?, isEditing: Bool, isSuggestingPost: Bool) -> Bool {
+    guard automaticSchedulingEnabled, !isEditing, !isSuggestingPost else {
+        return false
+    }
+    switch subject {
+    case nil, .message, .tag, .pinnedMessages:
+        return true
+    case .scheduledMessages, .messageOptions, .customChatContents:
+        return false
+    }
+}
+
 public struct ChatInterfaceHighlightedState: Equatable {
     public struct Quote: Equatable {
         public var string: String

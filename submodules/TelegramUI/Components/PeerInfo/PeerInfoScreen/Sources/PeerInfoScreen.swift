@@ -2663,13 +2663,16 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     |> map { value -> Float? in
                         return value[peerId]
                     }
-                    |> distinctUntilChanged
-            )).startStrict(next: { [weak self] peer, value in
+                    |> distinctUntilChanged,
+                    LocalPrivacySettings.shared.signal(accountPeerId: context.account.peerId) |> map { $0.hideStories } |> distinctUntilChanged
+            )).startStrict(next: { [weak self] peer, value, storiesHidden in
                 guard let self else {
                     return
                 }
                 var mappedValue = value
-                if let value {
+                if storiesHidden {
+                    mappedValue = nil
+                } else if let value {
                     mappedValue = max(0.027, value)
                 }
                 
@@ -2680,14 +2683,15 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             })
             self.expiringStoryListDisposable = (combineLatest(queue: .mainQueue(),
                 context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId)),
-                expiringStoryList.state
+                expiringStoryList.state,
+                LocalPrivacySettings.shared.signal(accountPeerId: context.account.peerId) |> map { $0.hideStories } |> distinctUntilChanged
             )
-            |> deliverOnMainQueue).startStrict(next: { [weak self] peer, state in
+            |> deliverOnMainQueue).startStrict(next: { [weak self] peer, state, storiesHidden in
                 guard let self, let peer else {
                     return
                 }
                 self.expiringStoryListState = state
-                if state.items.isEmpty {
+                if storiesHidden || state.items.isEmpty {
                     self.headerNode.avatarListNode.avatarContainerNode.storyData = nil
                     self.headerNode.avatarListNode.listContainerNode.storyParams = nil
                 } else {
@@ -2714,7 +2718,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 
                 self.requestLayout(animated: false)
                 
-                if self.headerNode.avatarListNode.openStories == nil {
+                if storiesHidden {
+                    self.headerNode.avatarListNode.openStories = nil
+                } else if self.headerNode.avatarListNode.openStories == nil {
                     self.headerNode.avatarListNode.openStories = { [weak self] in
                         guard let self else {
                             return
@@ -4947,6 +4953,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     }
     
     private func openPostStory(sourceFrame: CGRect?) {
+        if LocalPrivacySettings.shared.current(accountPeerId: self.context.account.peerId).hideStories, self.paneContainerNode.currentPaneKey != .botPreview {
+            return
+        }
         guard let controller = self.controller, !controller.presentAccountFrozenInfoIfNeeded() else {
             return
         }
@@ -6182,6 +6191,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             navigationFlags.isEditing = self.state.isEditing
             navigationFlags.isSettings = self.isSettings
             navigationFlags.isMyProfile = self.isMyProfile
+            navigationFlags.storiesHidden = LocalPrivacySettings.shared.current(accountPeerId: self.context.account.peerId).hideStories
             navigationFlags.canEdit = peerInfoCanEdit(peer: self.data?.peer, chatLocation: self.chatLocation, threadData: self.data?.threadData, cachedData: self.data?.cachedData, isContact: self.data?.isContact)
             if let data = self.data, !data.isPremiumRequiredForStoryPosting || data.accountIsPremium, case let .channel(channel) = data.peer, channel.hasPermission(.postStories) {
                 navigationFlags.channelCanPostStories = true

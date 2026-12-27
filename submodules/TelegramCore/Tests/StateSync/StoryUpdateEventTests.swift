@@ -92,4 +92,48 @@ final class StoryUpdateEventTests: StateSyncTestCase {
         XCTAssertEqual(added.last?.views, stored?.views)
         XCTAssertEqual(added.last?.isMy, true)
     }
+
+    func testStoryAvatarStatsHideLivePerAccountWithoutChangingStoredStatsOrReadPolicy() throws {
+        let peerId = self.seedUserChat(201)
+        let accountId = StateSyncFixture.userPeerId(991000011)
+        let otherAccountId = StateSyncFixture.userPeerId(991000012)
+        let settings = LocalPrivacySettings.shared
+        let previous = settings.current(accountPeerId: accountId)
+        let otherPrevious = settings.current(accountPeerId: otherAccountId)
+        defer {
+            settings.update(accountPeerId: accountId) { $0 = previous }
+            settings.update(accountPeerId: otherAccountId) { $0 = otherPrevious }
+        }
+        settings.update(accountPeerId: accountId) {
+            $0.hideStories = false
+            $0.suppressStoryReads = true
+        }
+        settings.update(accountPeerId: otherAccountId) { $0.hideStories = false }
+        self.fixture.transaction { transaction in
+            transaction.setStoryItemsInexactMaxId(peerId: peerId, id: 5, hasLiveItems: true)
+        }
+        let rawStats = try XCTUnwrap(self.fixture.transaction { $0.getPeerStoryStats(peerId: peerId) } ?? nil)
+        XCTAssertEqual(rawStats.totalCount, 1)
+        XCTAssertEqual(rawStats.unseenCount, 1)
+        XCTAssertTrue(rawStats.hasLiveItems)
+
+        let data = TelegramEngine.EngineData(accountPeerId: accountId, postbox: self.fixture.postbox)
+        let otherData = TelegramEngine.EngineData(accountPeerId: otherAccountId, postbox: self.fixture.postbox)
+        let stats = self.fixture.observe(data.subscribe(TelegramEngine.EngineData.Item.Peer.StoryStats(id: peerId)) |> map { $0?.totalCount ?? -1 } |> distinctUntilChanged)
+        let otherStats = self.fixture.observe(otherData.subscribe(TelegramEngine.EngineData.Item.Peer.StoryStats(id: peerId)) |> map { $0?.totalCount ?? -1 } |> distinctUntilChanged)
+        stats.wait { $0.last == 1 }
+        otherStats.wait { $0.last == 1 }
+
+        settings.update(accountPeerId: accountId) { $0.hideStories = true }
+        stats.wait { $0.last == -1 }
+        XCTAssertEqual(otherStats.values, [1])
+        XCTAssertEqual(self.fixture.transaction { $0.getPeerStoryStats(peerId: peerId) } ?? nil, rawStats)
+        XCTAssertNil(self.fixture.transaction { $0.getPeerStoryState(peerId: peerId) } ?? nil)
+        XCTAssertTrue(settings.current(accountPeerId: accountId).suppressStoryReads)
+
+        settings.update(accountPeerId: accountId) { $0.hideStories = false }
+        stats.wait { $0.last == 1 }
+        XCTAssertEqual(stats.values, [1, -1, 1])
+        XCTAssertTrue(settings.current(accountPeerId: accountId).suppressStoryReads)
+    }
 }

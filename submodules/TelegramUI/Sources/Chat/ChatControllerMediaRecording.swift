@@ -181,7 +181,7 @@ extension ChatControllerImpl {
                     viewOnceAvailable: viewOnceAvailable,
                     inputPanelFrame: (currentInputPanelFrame, self.chatDisplayNode.inputNode != nil),
                     chatNode: self.chatDisplayNode.historyNode,
-                    completion: { [weak self] message, silentPosting, scheduleTime, repeatPeriod in
+                    completion: { [weak self] message, silentPosting, scheduleTime, repeatPeriod, scheduleMode in
                         guard let self, let videoController = self.videoRecorderValue else {
                             return
                         }
@@ -235,7 +235,7 @@ extension ChatControllerImpl {
                         let effectiveSilentPosting = silentPosting ?? self.presentationInterfaceState.interfaceState.silentPosting
                         let transformedMessages = self.transformEnqueueMessages(messages, silentPosting: effectiveSilentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod)
                         
-                        self.sendMessages(transformedMessages)
+                        self.sendMessages(transformedMessages, scheduleMode: scheduleMode)
                     }
                 )
                 controller.onResume = { [weak self] in
@@ -691,7 +691,8 @@ extension ChatControllerImpl {
         repeatPeriod: Int32? = nil,
         viewOnce: Bool = false,
         messageEffect: ChatSendMessageEffect? = nil,
-        postpone: Bool = false
+        postpone: Bool = false,
+        scheduleMode: EnqueueMessageScheduleMode = .standard
     ) {
         self.chatDisplayNode.updateRecordedMediaDeleted(false)
         
@@ -756,12 +757,12 @@ extension ChatControllerImpl {
             let effectiveSilentPosting = silentPosting ?? self.presentationInterfaceState.interfaceState.silentPosting
             let transformedMessages = self.transformEnqueueMessages(messages, silentPosting: effectiveSilentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone)
             
-            self.sendMessages(transformedMessages, media: true, postpone: postpone, commit: true)
+            self.sendMessages(transformedMessages, media: true, postpone: postpone, commit: true, scheduleMode: scheduleMode)
         case .video:
             guard let videoRecorderValue = self.videoRecorderValue else {
                 return
             }
-            videoRecorderValue.sendVideoRecording(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, messageEffect: messageEffect)
+            videoRecorderValue.sendVideoRecording(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, messageEffect: messageEffect, scheduleMode: scheduleMode)
         }
     }
 }

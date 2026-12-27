@@ -517,6 +517,11 @@ public extension EnginePeer {
     var isPremium: Bool {
         return self._asPeer().isPremium
     }
+
+    /// The actual subscription for server quotas and permissions, independent of local appearance.
+    var isPremiumForServer: Bool {
+        return self._asPeer().isPremiumForServer
+    }
     
     var isSubscription: Bool {
         return self._asPeer().isSubscription

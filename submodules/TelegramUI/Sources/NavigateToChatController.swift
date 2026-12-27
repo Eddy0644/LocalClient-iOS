@@ -117,7 +117,7 @@ public func navigateToChatControllerImpl(_ params: NavigateToChatControllerParam
                 chatListLocation = .forum(peerId: peer.id)
             }
             
-            let controller = ChatListControllerImpl(context: params.context, location: chatListLocation, controlsHistoryPreload: false, enableDebugActions: false)
+            let controller = ChatListControllerImpl(context: params.context, location: chatListLocation, controlsHistoryPreload: false)
             
             let activateMessageSearch = params.activateMessageSearch
             let chatListCompletion = params.chatListCompletion
@@ -539,7 +539,7 @@ public func chatControllerForForumThreadImpl(context: AccountContext, peerId: En
 }
 
 public func navigateToForumChannelImpl(context: AccountContext, peerId: EnginePeer.Id, navigationController: NavigationController) {
-    let controller = ChatListControllerImpl(context: context, location: .forum(peerId: peerId), controlsHistoryPreload: false, enableDebugActions: false)
+    let controller = ChatListControllerImpl(context: context, location: .forum(peerId: peerId), controlsHistoryPreload: false)
     controller.navigationPresentation = .master
     navigationController.pushViewController(controller)
 }

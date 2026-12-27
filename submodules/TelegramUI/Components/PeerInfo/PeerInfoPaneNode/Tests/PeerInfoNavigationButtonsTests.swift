@@ -21,6 +21,14 @@ final class PeerInfoNavigationButtonSetsTests: XCTestCase {
         XCTAssertEqual(self.sets({ $0.isMyProfile = true }).normal.right, [.postStory, .edit])
     }
 
+    func test_hiddenStoriesRemoveProfileAndChannelCamerasButKeepEditingAndOtherMedia() {
+        XCTAssertEqual(self.sets({ $0.isMyProfile = true; $0.storiesHidden = true }).normal.right, [.edit])
+        XCTAssertEqual(self.sets({ $0.channelCanPostStories = true; $0.canEdit = true; $0.storiesHidden = true }).normal.right, [.edit])
+        XCTAssertEqual(self.sets({ $0.paneKey = .stories; $0.isOwnStories = true; $0.storiesHidden = true }).expanded.right, [])
+        XCTAssertEqual(self.sets({ $0.paneKey = .media; $0.storiesHidden = true }).expanded.right, [.more])
+        XCTAssertEqual(self.sets({ $0.paneKey = .botPreview; $0.canEditBotPreviews = true; $0.storiesHidden = true }).expanded.right, [.more])
+    }
+
     func test_settings() {
         XCTAssertEqual(self.sets({ $0.isSettings = true }).normal, PeerInfoNavigationButtonSet(left: [.qrCode], right: [.search, .edit]))
     }

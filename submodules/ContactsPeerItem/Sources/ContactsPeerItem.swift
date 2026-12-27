@@ -181,6 +181,39 @@ public enum ContactsPeerItemPeer: Equatable {
     }
 }
 
+struct ContactMutualContactIndicatorLayout {
+    static let imageSize = CGSize(width: 22.0, height: 22.0)
+    static let spacing: CGFloat = 8.0
+
+    var reservedWidth: CGFloat {
+        return Self.imageSize.width + Self.spacing
+    }
+
+    let trailingInset: CGFloat
+    let accessoryOffset: CGFloat
+
+    init?(peer: ContactsPeerItemPeer, display: Bool, rightInset: CGFloat, selection: ContactsPeerItemSelection, selectionPosition: ContactsPeerItemSelectionPosition) {
+        guard display, case let .peer(.user(user)?, _) = peer, user.flags.contains(.mutualContact) else {
+            return nil
+        }
+
+        let selectionInset: CGFloat
+        if case .selectable = selection, selectionPosition == .right {
+            selectionInset = 38.0
+        } else {
+            selectionInset = 0.0
+        }
+        self.trailingInset = 10.0 + rightInset + selectionInset
+        self.accessoryOffset = Self.imageSize.width + Self.spacing + selectionInset
+    }
+
+    func frame(contentSize: CGSize) -> CGRect {
+        return CGRect(origin: CGPoint(x: contentSize.width - self.trailingInset - Self.imageSize.width, y: floorToScreenPixels((contentSize.height - Self.imageSize.height) / 2.0)), size: Self.imageSize)
+    }
+}
+
+private let mutualContactIndicatorImage = UIImage(systemName: "arrow.left.arrow.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .medium))
+
 public class ContactsPeerItem: ItemListItem, ListViewItemWithHeader {
     public enum SortIndex {
         case firstNameFirst
@@ -210,6 +243,7 @@ public class ContactsPeerItem: ItemListItem, ListViewItemWithHeader {
     let aliasHandling: ContactsPeerItemAliasHandling
     public let peer: ContactsPeerItemPeer
     let status: ContactsPeerItemStatus
+    let displayMutualContactIndicator: Bool
     let badge: ContactsPeerItemBadge?
     let rightLabelText: LabelText?
     let requiresPremiumForMessaging: Bool
@@ -271,6 +305,7 @@ public class ContactsPeerItem: ItemListItem, ListViewItemWithHeader {
         aliasHandling: ContactsPeerItemAliasHandling = .treatSelfAsSaved,
         peer: ContactsPeerItemPeer,
         status: ContactsPeerItemStatus,
+        displayMutualContactIndicator: Bool = false,
         badge: ContactsPeerItemBadge? = nil,
         rightLabelText: LabelText? = nil,
         requiresPremiumForMessaging: Bool = false,
@@ -313,6 +348,7 @@ public class ContactsPeerItem: ItemListItem, ListViewItemWithHeader {
         self.aliasHandling = aliasHandling
         self.peer = peer
         self.status = status
+        self.displayMutualContactIndicator = displayMutualContactIndicator
         self.badge = badge
         self.rightLabelText = rightLabelText
         self.requiresPremiumForMessaging = requiresPremiumForMessaging
@@ -519,6 +555,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
     private var arrowButtonNode: HighlightableButtonNode?
     private let labelBadgeNode: ASImageNode
     private var rightLabelTextNode: TextNode?
+    private var mutualContactIndicatorNode: ASImageNode?
     
     private var adButton: HighlightableButtonNode?
     
@@ -706,6 +743,9 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
             if let rightLabelTextNode = strongSelf.rightLabelTextNode {
                 transition.updateTransform(node: rightLabelTextNode, transform: CGAffineTransformMakeTranslation(isExtracted ? -24.0 : 0.0, 0.0))
             }
+            if let mutualContactIndicatorNode = strongSelf.mutualContactIndicatorNode {
+                transition.updateTransform(node: mutualContactIndicatorNode, transform: CGAffineTransformMakeTranslation(isExtracted ? -24.0 : 0.0, 0.0))
+            }
             transition.updateTransform(node: strongSelf.labelBadgeNode, transform: CGAffineTransformMakeTranslation(isExtracted ? -24.0 : 0.0, 0.0))
             
             transition.updateSublayerTransformOffset(layer: strongSelf.offsetContainerNode.layer, offset: CGPoint(x: isExtracted ? 12.0 : 0.0, y: 0.0))
@@ -867,6 +907,12 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                 }
             }
             
+            let mutualContactIndicatorLayout = ContactMutualContactIndicatorLayout(peer: item.peer, display: item.displayMutualContactIndicator, rightInset: params.rightInset, selection: item.selection, selectionPosition: item.selectionPosition)
+            if let mutualContactIndicatorLayout {
+                rightInset += mutualContactIndicatorLayout.reservedWidth
+            }
+            let mutualContactAccessoryOffset = mutualContactIndicatorLayout?.accessoryOffset ?? 0.0
+
             var rightLabelTextLayoutAndApply: (TextNodeLayout, () -> TextNode)?
             if let rightLabelText = item.rightLabelText {
                 let rightLabelTextLayoutAndApplyValue = makeRightLabelTextLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: rightLabelText.text, font: statusFont, textColor: rightLabelText.color), maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - rightInset - 20.0, height: 100.0)))
@@ -1165,6 +1211,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                 additionalTitleInset += 3.0
                 additionalTitleInset += 16.0
             }
+            let inlineTitleIconInset = additionalTitleInset
             if let actionButtons = actionButtons {
                 additionalTitleInset += 3.0
                 for actionButton in actionButtons {
@@ -1192,6 +1239,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
             if let rightLabelTextLayoutAndApply {
                 additionalTitleInset += rightLabelTextLayoutAndApply.0.size.width + 36.0
             }
+            let trailingAccessoryInset = additionalTitleInset - inlineTitleIconInset
             
             var titleBadgeText: String?
             if case let .peer(_, chatPeer) = item.peer, case let .channel(channel) = chatPeer, channel.isMonoForum {
@@ -1210,6 +1258,9 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
             let (titleLayout, titleApply) = makeTitleLayout(TextNodeLayoutArguments(attributedString: titleAttributedString, backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(0.0, maxTextWidth), height: CGFloat.infinity), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
             
             var maxStatusWidth: CGFloat = params.width - leftInset - rightInset - badgeSize
+            if mutualContactIndicatorLayout != nil {
+                maxStatusWidth = min(maxStatusWidth, params.width - leftInset - rightInset - trailingAccessoryInset)
+            }
             if let _ = statusIcon {
                 maxStatusWidth -= 10.0
             }
@@ -1307,6 +1358,10 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                 let unreadString = item.presentationData.strings.VoiceOver_Chat_UnreadMessages(badge.count)
                                 accessibilityValue = accessibilityValue.isEmpty ? unreadString : accessibilityValue + "\n" + unreadString
                             }
+                            if mutualContactIndicatorLayout != nil {
+                                let mutualContactLabel = LocalSettingsStrings(strings: item.presentationData.strings)[.mutualContact]
+                                accessibilityValue = accessibilityValue.isEmpty ? mutualContactLabel : accessibilityValue + "\n" + mutualContactLabel
+                            }
                             strongSelf.accessibilityValue = accessibilityValue.isEmpty ? nil : accessibilityValue
                             var accessibilityTraits: UIAccessibilityTraits = [.button]
                             if case .selectable(selected: true) = item.selection {
@@ -1335,6 +1390,31 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                 strongSelf.extractedBackgroundImageNode.frame = nonExtractedRect
                             }
                             strongSelf.contextSourceNode.contentRect = extractedRect
+
+                            if let mutualContactIndicatorLayout {
+                                let mutualContactIndicatorNode: ASImageNode
+                                if let current = strongSelf.mutualContactIndicatorNode {
+                                    mutualContactIndicatorNode = current
+                                } else {
+                                    mutualContactIndicatorNode = ASImageNode()
+                                    mutualContactIndicatorNode.isLayerBacked = true
+                                    mutualContactIndicatorNode.displaysAsynchronously = false
+                                    mutualContactIndicatorNode.displayWithoutProcessing = true
+                                    mutualContactIndicatorNode.contentMode = .scaleAspectFit
+                                    mutualContactIndicatorNode.isUserInteractionEnabled = false
+                                    strongSelf.mutualContactIndicatorNode = mutualContactIndicatorNode
+                                    strongSelf.offsetContainerNode.addSubnode(mutualContactIndicatorNode)
+                                }
+                                if updatedTheme != nil || mutualContactIndicatorNode.image == nil {
+                                    mutualContactIndicatorNode.image = generateTintedImage(image: mutualContactIndicatorImage, color: item.presentationData.theme.list.itemAccentColor)
+                                }
+                                mutualContactIndicatorNode.alpha = item.enabled ? 1.0 : 0.4
+                                mutualContactIndicatorNode.transform = CATransform3DMakeTranslation(strongSelf.contextSourceNode.isExtractedToContextPreview ? -24.0 : 0.0, 0.0, 0.0)
+                                transition.updateFrame(node: mutualContactIndicatorNode, frame: mutualContactIndicatorLayout.frame(contentSize: nodeLayout.contentSize))
+                            } else if let mutualContactIndicatorNode = strongSelf.mutualContactIndicatorNode {
+                                strongSelf.mutualContactIndicatorNode = nil
+                                mutualContactIndicatorNode.removeFromSupernode()
+                            }
                             
                             switch item.peer {
                                 case let .peer(peer, chatPeer):
@@ -1824,7 +1904,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                 }
                                 
                                 let actionButtonSize = CGSize(width: titleLayout.size.width + 13.0 * 2.0, height: 28.0)
-                                let actionButtonFrame = CGRect(origin: CGPoint(x: params.width - params.rightInset - 12.0 - actionButtonSize.width, y: floorToScreenPixels((nodeLayout.contentSize.height - actionButtonSize.height) / 2.0)), size: actionButtonSize)
+                                let actionButtonFrame = CGRect(origin: CGPoint(x: params.width - params.rightInset - mutualContactAccessoryOffset - 12.0 - actionButtonSize.width, y: floorToScreenPixels((nodeLayout.contentSize.height - actionButtonSize.height) / 2.0)), size: actionButtonSize)
                                 actionButtonBackgroundNode.frame = actionButtonFrame
                                 actionButtonNode.frame = actionButtonFrame
                                 
@@ -1862,7 +1942,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                     actionButton.action?(item.peer, sourceNode, gesture)
                                 }
                                 let moreButtonSize = moreButtonNode.measure(CGSize(width: 100.0, height: nodeLayout.contentSize.height))
-                                moreButtonNode.frame = CGRect(origin: CGPoint(x: revealOffset + params.width - params.rightInset - 21.0 - moreButtonSize.width, y: floor((nodeLayout.contentSize.height - moreButtonSize.height) / 2.0)), size: moreButtonSize)
+                                moreButtonNode.frame = CGRect(origin: CGPoint(x: revealOffset + params.width - params.rightInset - mutualContactAccessoryOffset - 21.0 - moreButtonSize.width, y: floor((nodeLayout.contentSize.height - moreButtonSize.height) / 2.0)), size: moreButtonSize)
                             } else if let actionButtons = actionButtons {
                                 if strongSelf.actionButtonNodes == nil {
                                     var actionButtonNodes: [HighlightableButtonNode] = []
@@ -1886,7 +1966,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                             continue
                                         }
                                         actionButtonNode.setImage(actionButton.image, for: .normal)
-                                        transition.updateFrame(node: actionButtonNode, frame: CGRect(origin: CGPoint(x: revealOffset + params.width - params.rightInset - 12.0 - actionButtonImage.size.width - offset, y: floor((nodeLayout.contentSize.height - actionButtonImage.size.height) / 2.0)), size: actionButtonImage.size))
+                                        transition.updateFrame(node: actionButtonNode, frame: CGRect(origin: CGPoint(x: revealOffset + params.width - params.rightInset - mutualContactAccessoryOffset - 12.0 - actionButtonImage.size.width - offset, y: floor((nodeLayout.contentSize.height - actionButtonImage.size.height) / 2.0)), size: actionButtonImage.size))
                                         
                                         actionButtonNode.isEnabled = item.enabled
                                         actionButtonNode.alpha = item.enabled ? 1.0 : 0.4
@@ -1909,7 +1989,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                 if let arrowButtonNode = strongSelf.arrowButtonNode {
                                     arrowButtonNode.setImage(arrowButtonImage, for: .normal)
                                     
-                                    transition.updateFrame(node: arrowButtonNode, frame: CGRect(origin: CGPoint(x: params.width - params.rightInset - 12.0 - arrowButtonImage.size.width, y: floor((nodeLayout.contentSize.height - arrowButtonImage.size.height) / 2.0)), size: arrowButtonImage.size))
+                                    transition.updateFrame(node: arrowButtonNode, frame: CGRect(origin: CGPoint(x: params.width - params.rightInset - mutualContactAccessoryOffset - 12.0 - arrowButtonImage.size.width, y: floor((nodeLayout.contentSize.height - arrowButtonImage.size.height) / 2.0)), size: arrowButtonImage.size))
                                 }
                             } else if let arrowButtonNode = strongSelf.arrowButtonNode {
                                 strongSelf.arrowButtonNode = nil
@@ -1936,7 +2016,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                 badgeBackgroundNode.image = currentBadgeBackgroundImage
                                 
                                 badgeBackgroundWidth = max(badgeTextLayout.size.width + 10.0, currentBadgeBackgroundImage.size.width)
-                                var badgeBackgroundFrame = CGRect(x: revealOffset + params.width - params.rightInset - badgeBackgroundWidth - additionalRightInset - 6.0, y: floor((nodeLayout.contentSize.height - currentBadgeBackgroundImage.size.height) / 2.0), width: badgeBackgroundWidth, height: currentBadgeBackgroundImage.size.height)
+                                var badgeBackgroundFrame = CGRect(x: revealOffset + params.width - params.rightInset - mutualContactAccessoryOffset - badgeBackgroundWidth - additionalRightInset - 6.0, y: floor((nodeLayout.contentSize.height - currentBadgeBackgroundImage.size.height) / 2.0), width: badgeBackgroundWidth, height: currentBadgeBackgroundImage.size.height)
                                 
                                 if let arrowButtonImage = arrowButtonImage {
                                     badgeBackgroundFrame.origin.x -= arrowButtonImage.size.width + 6.0
@@ -1998,7 +2078,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                     rightInset = 8.0
                                 }
                                 
-                                var rightLabelTextFrame = CGRect(x: revealOffset + params.width - params.rightInset - rightInset - rightLabelTextLayout.size.width, y: floor((nodeLayout.contentSize.height - rightLabelTextLayout.size.height) / 2.0), width: rightLabelTextLayout.size.width, height: rightLabelTextLayout.size.height)
+                                var rightLabelTextFrame = CGRect(x: revealOffset + params.width - params.rightInset - mutualContactAccessoryOffset - rightInset - rightLabelTextLayout.size.width, y: floor((nodeLayout.contentSize.height - rightLabelTextLayout.size.height) / 2.0), width: rightLabelTextLayout.size.width, height: rightLabelTextLayout.size.height)
                                 if strongSelf.labelBadgeNode.image != nil {
                                     rightLabelTextFrame.origin.x -= 6.0
                                 }
@@ -2139,7 +2219,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                     adButton.setImage(searchAdIcon, for: .normal)
                                 }
                                 if let icon = adButton.image(for: .normal) {
-                                    adButton.frame = CGRect(origin: CGPoint(x: params.width - 20.0 - icon.size.width - 13.0 - max(0.0, params.rightInset - params.leftInset), y: 11.0), size: icon.size).insetBy(dx: -11.0, dy: -11.0)
+                                    adButton.frame = CGRect(origin: CGPoint(x: params.width - 20.0 - icon.size.width - 13.0 - mutualContactAccessoryOffset - max(0.0, params.rightInset - params.leftInset), y: 11.0), size: icon.size).insetBy(dx: -11.0, dy: -11.0)
                                 }
                             } else if let adButton = strongSelf.adButton {
                                 strongSelf.adButton = nil

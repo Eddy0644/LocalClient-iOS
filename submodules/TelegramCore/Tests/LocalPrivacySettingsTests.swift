@@ -247,12 +247,44 @@ final class LocalPrivacySettingsTests: XCTestCase {
         XCTAssertEqual(EnginePeer.Presence(scoped), EnginePeer.Presence(raw))
     }
 
-    func testChatListMessagingPermissionUsesActualPremiumWhileLocallyHidden() throws {
+    func testPausingApproximationKeepsTheOldListAndIndependentPrivacyRules() throws {
+        let suite = "LocalPrivacySettingsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["approximatePeerIds": [String(self.peerId.toInt64())]], forKey: "localPrivacy.v1.\(self.accountId.toInt64())")
+        let settings = LocalPrivacySettings(defaults: defaults)
+        let presence = TelegramUserPresence(status: .present(until: 1900000000), lastActivity: 0)
+        func status(_ settings: LocalPrivacySettings) -> UserPresenceStatus {
+            settings.presentation(presence, accountPeerId: self.accountId, peerId: self.peerId, timestamp: 1900000100).status
+        }
+        XCTAssertEqual(status(settings), .recently(isHidden: false))
+        settings.update(accountPeerId: self.accountId) {
+            $0.approximateLastSeenEnabled = false
+            $0.hideStories = true
+            $0.hideProfileLevel = true
+            $0.localPremium = true
+        }
+        let reopened = LocalPrivacySettings(defaults: defaults)
+        let preferences = reopened.current(accountPeerId: self.accountId)
+        XCTAssertEqual(preferences.approximatePeerIds, [self.peerId])
+        XCTAssertTrue(preferences.hideStories && preferences.hideProfileLevel && preferences.localPremium)
+        XCTAssertFalse(preferences.suppressStoryReads)
+        XCTAssertEqual(reopened.current(accountPeerId: self.otherAccountId), LocalPrivacyPreferences())
+        XCTAssertEqual(status(reopened), presence.status)
+        reopened.update(accountPeerId: self.accountId) { $0.hideOwnPremium = true }
+        XCTAssertEqual(status(reopened), .recently(isHidden: true))
+        reopened.update(accountPeerId: self.accountId) { $0.hideWhen = true }
+        XCTAssertEqual(status(reopened), .recently(isHidden: false))
+        reopened.update(accountPeerId: self.accountId) { $0.hideOwnPremium = false }
+        XCTAssertEqual(status(reopened), presence.status)
+        reopened.update(accountPeerId: self.accountId) { $0.approximateLastSeenEnabled = true }
+        XCTAssertEqual(status(reopened), .recently(isHidden: false))
+    }
+
+    func testChatListMessagingPermissionUsesActualPremiumInBothPresentationModes() throws {
         let settings = LocalPrivacySettings.shared
         let previous = settings.current(accountPeerId: self.accountId)
         defer { settings.update(accountPeerId: self.accountId) { $0 = previous } }
-        settings.update(accountPeerId: self.accountId) { $0.hideOwnPremium = true }
-
         let target = self.user(id: self.peerId, flags: [.requirePremium])
         let entry = ChatListEntry.MessageEntry(ChatListEntry.MessageEntryData(
             index: ChatListIndex(pinningIndex: nil, messageIndex: MessageIndex(id: MessageId(peerId: target.id, namespace: Namespaces.Message.Cloud, id: 1), timestamp: 1)),
@@ -266,9 +298,21 @@ final class LocalPrivacySettingsTests: XCTestCase {
         for actualPremium in [true, false] {
             let raw = self.user(id: self.accountId, flags: actualPremium ? [.isPremium] : [])
             let account = try XCTUnwrap(raw.withLocalPresentationContext(accountPeerId: self.accountId, peerId: self.accountId) as? TelegramUser)
-            XCTAssertFalse(account.isPremium)
-            let item = try XCTUnwrap(EngineChatList.Item(entry, accountPeerId: self.accountId, accountPeer: account, displayAsTopicList: false))
-            XCTAssertEqual(item.isPremiumRequiredToMessage, !actualPremium)
+            for showPremium in [false, true, false] {
+                settings.update(accountPeerId: self.accountId) {
+                    if showPremium { $0.localPremium = true } else { $0.hideOwnPremium = true }
+                }
+                XCTAssertEqual(EnginePeer(account).isPremium, showPremium)
+                XCTAssertEqual(EnginePeer(account).isPremiumForServer, actualPremium)
+                XCTAssertEqual(settings.current(accountPeerId: self.accountId).hideOwnPremium, !showPremium)
+                XCTAssertEqual(settings.current(accountPeerId: self.accountId).localPremium, showPremium)
+                XCTAssertEqual(self.encoded(account), self.encoded(raw))
+                XCTAssertFalse(target.isPremium)
+                let item = try XCTUnwrap(EngineChatList.Item(entry, accountPeerId: self.accountId, accountPeer: account, displayAsTopicList: false))
+                XCTAssertEqual(item.isPremiumRequiredToMessage, !actualPremium)
+            }
+            settings.update(accountPeerId: self.accountId) { $0.hideOwnPremium = false }
+            XCTAssertEqual(account.isPremium, actualPremium)
         }
     }
 

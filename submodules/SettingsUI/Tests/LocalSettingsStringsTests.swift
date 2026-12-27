@@ -1,5 +1,5 @@
 import XCTest
-@testable import SettingsUI
+import TelegramPresentationData
 
 final class LocalSettingsStringsTests: XCTestCase {
     func testChineseVariantsAndEnglishFallback() {

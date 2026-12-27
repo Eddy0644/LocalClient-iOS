@@ -46,11 +46,17 @@ final class HashtagSearchControllerNode: ASDisplayNode, ASGestureRecognizerDeleg
     
     private var storySearchContext: SearchStoryListContext?
     private var storySearchDisposable = MetaDisposable()
+    private var localPrivacyDisposable: Disposable?
     private var storySearchState: StoryListContext.State?
     private var storySearchComponentView: ComponentView<Empty>?
     
     private var storySearchPaneNode: PeerInfoStoryPaneNode?
     private var isDisplayingStories = false
+
+    private var areStorySuggestionsHidden: Bool {
+        // A screen explicitly opened for stories remains an explicit content destination.
+        return self.controller?.stories != true && LocalPrivacySettings.shared.current(accountPeerId: self.context.account.peerId).hideStories
+    }
     
     private var panRecognizer: InteractiveTransitionGestureRecognizer?
     
@@ -254,7 +260,19 @@ final class HashtagSearchControllerNode: ASDisplayNode, ASGestureRecognizerDeleg
             })
         }
         
-        self.updateStorySearch()
+        self.localPrivacyDisposable = (LocalPrivacySettings.shared.signal(accountPeerId: context.account.peerId)
+        |> map { $0.hideStories }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            if self.areStorySuggestionsHidden {
+                self.isDisplayingStories = false
+            }
+            self.updateStorySearch()
+            self.requestUpdate(transition: .animated(duration: 0.4, curve: .spring))
+        })
     }
     
     deinit {
@@ -262,6 +280,7 @@ final class HashtagSearchControllerNode: ASDisplayNode, ASGestureRecognizerDeleg
         self.isSearchingDisposable?.dispose()
         self.searchResultsCountDisposable?.dispose()
         self.storySearchDisposable.dispose()
+        self.localPrivacyDisposable?.dispose()
     }
     
     private var panAllowedDirections: InteractiveTransitionGestureRecognizerDirections {
@@ -404,8 +423,9 @@ final class HashtagSearchControllerNode: ASDisplayNode, ASGestureRecognizerDeleg
         self.storySearchState = nil
         self.storySearchDisposable.set(nil)
         self.storySearchContext = nil
+        self.currentController?.externalSearchResultsCount = nil
         
-        if !self.query.isEmpty {
+        if !self.query.isEmpty && !self.areStorySuggestionsHidden {
             var peerId: EnginePeer.Id?
             if self.controller?.mode == .chatOnly {
                 peerId = self.peer?.id

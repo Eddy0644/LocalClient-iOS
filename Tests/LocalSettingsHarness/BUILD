@@ -25,7 +25,7 @@ plist_fragment(
 swift_library(
     name = "LocalSettingsHarnessLib",
     testonly = True,
-    srcs = ["Sources/AppDelegate.swift", "Sources/MemberPresenceProof.swift"],
+    srcs = ["Sources/AppDelegate.swift", "Sources/MemberPresenceProof.swift", "Sources/LocalControlsProof.swift"],
     deps = [
         "//submodules/Display", "//submodules/ItemListUI", "//submodules/SettingsUI",
         "//submodules/TelegramCore", "//submodules/TelegramPresentationData", "//submodules/SSignalKit/SwiftSignalKit",
@@ -33,6 +33,12 @@ swift_library(
         "//Tests/ComposerHarness:HarnessAppContext",
         "//submodules/Postbox", "//submodules/ItemListAvatarAndNameInfoItem", "//submodules/PeerInfoUI",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen",
+        "//submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode",
+        "//submodules/TelegramUI/Components/ChatListHeaderComponent",
+        "//submodules/TelegramUI/Components/ChatControllerInteraction",
+        "//submodules/AccountContext", "//submodules/ChatListUI", "//submodules/ChatSendMessageActionUI",
+        "//submodules/ComponentFlow", "//submodules/ContactsPeerItem", "//submodules/TabBarUI",
+        "//submodules/AsyncDisplayKit",
     ],
 )
 
@@ -63,7 +69,7 @@ ios_test_runner(
 swift_library(
     name = "LocalSettingsUITestsLib",
     testonly = True,
-    srcs = ["UITests/LocalSettingsUITests.swift", "UITests/MemberPresenceUITests.swift"],
+    srcs = ["UITests/LocalSettingsUITests.swift", "UITests/MemberPresenceUITests.swift", "UITests/LocalControlsUITests.swift"],
 )
 
 ios_ui_test(

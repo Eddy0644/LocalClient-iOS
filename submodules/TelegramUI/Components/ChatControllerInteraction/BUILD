@@ -41,6 +41,7 @@ swift_library(
     ]),
     deps = [
         ":ChatControllerInteraction",
+        "//submodules/AccountContext:AccountContext",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/TelegramCore:TelegramCore",
     ],

@@ -758,7 +758,14 @@ private func opportunisticallyTransformOutgoingMedia(network: Network, postbox: 
     return combineLatest(signals)
 }
 
-public func enqueueMessages(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[MessageId?], NoError> {
+/// A send's explicit scheduling intent. Send Now skips only the local automatic delay;
+/// an explicit schedule attribute and every other send policy remain unchanged.
+public enum EnqueueMessageScheduleMode: Equatable {
+    case standard
+    case sendNow
+}
+
+public func enqueueMessages(account: Account, peerId: PeerId, messages: [EnqueueMessage], scheduleMode: EnqueueMessageScheduleMode = .standard) -> Signal<[MessageId?], NoError> {
     let signal: Signal<[(Bool, EnqueueMessage)], NoError>
     if let transformOutgoingMessageMedia = account.transformOutgoingMessageMedia {
         signal = opportunisticallyTransformOutgoingMedia(network: account.network, postbox: account.postbox, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messages: messages, userInteractive: true)
@@ -787,7 +794,7 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
             }
 
             if !normalMessages.isEmpty {
-                let normalIds = enqueueMessages(transaction: transaction, account: account, peerId: peerId, messages: normalMessages)
+                let normalIds = enqueueMessages(transaction: transaction, account: account, peerId: peerId, messages: normalMessages, scheduleMode: scheduleMode)
                 for i in 0 ..< min(normalIds.count, normalMessageIndices.count) {
                     resultIds[normalMessageIndices[i]] = normalIds[i]
                 }
@@ -893,8 +900,8 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
     }
 }
 
-func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages inputMessages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
-    let schedulingEnabled = LocalPrivacySettings.shared.current(accountPeerId: account.peerId).scheduleMessages
+func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages inputMessages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false, scheduleMode: EnqueueMessageScheduleMode = .standard) -> [MessageId?] {
+    let schedulingEnabled = scheduleMode == .standard && LocalPrivacySettings.shared.current(accountPeerId: account.peerId).scheduleMessages
     let messages: [(Bool, EnqueueMessage)] = schedulingEnabled ? {
         let timestamp = account.network.getApproximateRemoteTimestamp()
         let delay = Int32.random(in: 10 ... 20)

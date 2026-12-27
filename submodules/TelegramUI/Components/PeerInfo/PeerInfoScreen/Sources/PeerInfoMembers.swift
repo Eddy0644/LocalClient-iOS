@@ -170,7 +170,27 @@ private final class PeerInfoMembersContextImpl {
     
     private let stateValue = Promise<PeerInfoMembersState>()
     var state: Signal<PeerInfoMembersState, NoError> {
-        return self.stateValue.get()
+        return combineLatest(
+            self.stateValue.get(),
+            LocalPrivacySettings.shared.signal(accountPeerId: self.context.account.peerId) |> map { $0.hideStories } |> distinctUntilChanged
+        )
+        |> map { state, storiesHidden in
+            guard storiesHidden else {
+                return state
+            }
+            var state = state
+            state.members = state.members.map { member in
+                switch member {
+                case let .channelMember(participant, _):
+                    return .channelMember(participant: participant, storyStats: nil)
+                case let .legacyGroupMember(peer, role, invitedBy, presence, _, rank):
+                    return .legacyGroupMember(peer: peer, role: role, invitedBy: invitedBy, presence: presence, storyStats: nil, rank: rank)
+                case .account:
+                    return member
+                }
+            }
+            return state
+        }
     }
     private let disposable = MetaDisposable()
     private let peerDisposable = MetaDisposable()

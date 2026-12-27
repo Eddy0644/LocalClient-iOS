@@ -225,13 +225,27 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
                 }
             }
 
+            let sendNow: ((ChatSendMessageActionSheetController.SendParameters?) -> Void)?
+            if chatSendMessageSendNowAvailable(
+                automaticSchedulingEnabled: LocalPrivacySettings.shared.current(accountPeerId: selfController.context.account.peerId).scheduleMessages,
+                subject: selfController.presentationInterfaceState.subject,
+                isEditing: selfController.presentationInterfaceState.interfaceState.editMessage != nil,
+                isSuggestingPost: selfController.presentationInterfaceState.interfaceState.postSuggestionState != nil
+            ) {
+                sendNow = { [weak selfController] parameters in
+                    selfController?.sendCurrentMessage(silentPosting: false, messageEffect: parameters?.effect.flatMap(ChatSendMessageEffect.init), scheduleMode: .sendNow)
+                }
+            } else {
+                sendNow = nil
+            }
+
             let controller = makeChatSendMessageActionSheetController(
                 initialData: initialData,
                 context: selfController.context,
                 updatedPresentationData: selfController.updatedPresentationData,
                 peerId: selfController.presentationInterfaceState.chatLocation.peerId,
                 params: .sendMessage(SendMessageActionSheetControllerParams.SendMessage(
-                    isScheduledMessages: false,
+                    isScheduledMessages: selfController.presentationInterfaceState.subject == .scheduledMessages,
                     mediaPreview: mediaPreview,
                     mediaCaptionIsAbove: nil,
                     messageEffect: (currentMessageEffect, { [weak selfController] updatedEffect in
@@ -251,7 +265,8 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
                     currentPrice: nil,
                     hasTimers: false,
                     sendPaidMessageStars: selfController.presentationInterfaceState.sendPaidMessageStars,
-                    isMonoforum: selfController.presentationInterfaceState.renderedPeer?.peer?.isMonoForum ?? false
+                    isMonoforum: selfController.presentationInterfaceState.renderedPeer?.peer?.isMonoForum ?? false,
+                    sendNow: sendNow
                 )),
                 hasEntityKeyboard: hasEntityKeyboard,
                 gesture: gesture,

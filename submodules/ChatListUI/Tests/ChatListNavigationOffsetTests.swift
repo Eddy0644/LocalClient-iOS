@@ -1,5 +1,7 @@
 import XCTest
 import Display
+import Postbox
+import TelegramCore
 @testable import ChatListUI
 
 // The chat list header (search field, stories row) shows the current folder list's scroll state and stops collapsing at
@@ -58,5 +60,28 @@ final class ChatListNavigationOffsetTests: XCTestCase {
 
     func testListWithTheStoriesRowExpandedStaysWhenTheCurrentListShowsNavigation() {
         XCTAssertNil(ChatListNavigationOffset.offsetMatching(isNavigationHidden: false, from: .known(-96.0)))
+    }
+
+    private func storyItem(hasPending: Bool = false, storyCount: Int = 1) -> EngineStorySubscriptions.Item {
+        let id = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(100))
+        let peer = TelegramUser(id: id, accessHash: nil, firstName: "Story", lastName: nil, username: nil, phone: nil, photo: [], botInfo: nil, restrictionInfo: nil, flags: [], emojiStatus: nil, usernames: [], storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
+        return EngineStorySubscriptions.Item(peer: EnginePeer(peer), hasUnseen: true, hasUnseenCloseFriends: true, hasLiveItems: false, hasPending: hasPending, storyCount: storyCount, unseenCount: storyCount, lastTimestamp: 1)
+    }
+
+    func testBothNormalAndArchiveStoryHeadersCanBeHiddenAndRestored() {
+        let item = self.storyItem()
+        let subscriptions = EngineStorySubscriptions(accountItem: item, items: [item], hasMoreToken: "next")
+        for isArchive in [false, true] {
+            XCTAssertTrue(shouldDisplayStoriesInChatListHeader(storySubscriptions: subscriptions, isHidden: isArchive, storiesHidden: false))
+            XCTAssertFalse(shouldDisplayStoriesInChatListHeader(storySubscriptions: subscriptions, isHidden: isArchive, storiesHidden: true))
+            XCTAssertTrue(shouldDisplayStoriesInChatListHeader(storySubscriptions: subscriptions, isHidden: isArchive, storiesHidden: false))
+        }
+    }
+
+    func testHidingStoriesAlsoRemovesThePendingOwnStoryHeader() {
+        let subscriptions = EngineStorySubscriptions(accountItem: self.storyItem(hasPending: true, storyCount: 0), items: [], hasMoreToken: nil)
+        XCTAssertTrue(shouldDisplayStoriesInChatListHeader(storySubscriptions: subscriptions, isHidden: false, storiesHidden: false))
+        XCTAssertFalse(shouldDisplayStoriesInChatListHeader(storySubscriptions: subscriptions, isHidden: false, storiesHidden: true))
+        XCTAssertFalse(shouldDisplayStoriesInChatListHeader(storySubscriptions: subscriptions, isHidden: true, storiesHidden: false))
     }
 }

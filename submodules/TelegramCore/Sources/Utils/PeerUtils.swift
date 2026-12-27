@@ -244,8 +244,8 @@ public extension Peer {
     
     var isPremium: Bool {
         if let user = self as? TelegramUser, let accountPeerId = user.localPrivacyAccountPeerId,
-           LocalPrivacySettings.shared.current(accountPeerId: accountPeerId).hideOwnPremium {
-            return false
+           let override = LocalPrivacySettings.shared.current(accountPeerId: accountPeerId).premiumOverride {
+            return override
         }
         return self.isPremiumForServer
     }

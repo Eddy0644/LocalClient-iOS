@@ -981,7 +981,7 @@ final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizerDelegat
                 self.pendingSwitchToPaneKey = nil
             }
         } else if self.currentPaneKey == nil {
-            self.pendingSwitchToPaneKey = self.initialPaneKey ?? availablePanes.first
+            self.pendingSwitchToPaneKey = self.initialPaneKey.flatMap { availablePanes.contains($0) ? $0 : nil } ?? availablePanes.first
         }
         
         let currentIndex: Int?

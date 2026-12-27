@@ -76,14 +76,17 @@ jobs:
             //submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode:PeerInfoPaneNodeTests
           )
           printf '%s\n' "${TARGETS[@]}" > "$RUNNER_TEMP/native-targets"
+          # Make.py takes one label at a time. Keep independent compiler diagnostics in one run.
+          FAILED=0
           for TARGET in "${TARGETS[@]}"; do
             python3 -u build-system/Make/Make.py \
               --bazelUserRoot="$RUNNER_TEMP/bazel" build --continueOnError \
               --configurationPath=build-input/ci-configuration.json \
               --codesigningInformationPath=build-input/codesigning \
               --configuration=debug_sim_arm64 --buildNumber=10000 \
-              --target="$TARGET" 2>&1 | tee "$RUNNER_TEMP/build.log"
+              --target="$TARGET" 2>&1 | tee -a "$RUNNER_TEMP/build.log" || FAILED=1
           done
+          exit "$FAILED"
 
       - name: Export prebuilt native tests
         shell: bash

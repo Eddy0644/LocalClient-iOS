@@ -1391,12 +1391,16 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                             }
                             strongSelf.contextSourceNode.contentRect = extractedRect
 
+                            let transition: ContainedViewLayoutTransition = animated ? .animated(duration: 0.4, curve: .spring) : .immediate
                             if let mutualContactIndicatorLayout {
+                                let frame = mutualContactIndicatorLayout.frame(contentSize: nodeLayout.contentSize)
                                 let mutualContactIndicatorNode: ASImageNode
                                 if let current = strongSelf.mutualContactIndicatorNode {
                                     mutualContactIndicatorNode = current
+                                    transition.updateFrame(node: current, frame: frame)
                                 } else {
                                     mutualContactIndicatorNode = ASImageNode()
+                                    mutualContactIndicatorNode.frame = frame
                                     mutualContactIndicatorNode.isLayerBacked = true
                                     mutualContactIndicatorNode.displaysAsynchronously = false
                                     mutualContactIndicatorNode.displayWithoutProcessing = true
@@ -1410,7 +1414,6 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                 }
                                 mutualContactIndicatorNode.alpha = item.enabled ? 1.0 : 0.4
                                 mutualContactIndicatorNode.transform = CATransform3DMakeTranslation(strongSelf.contextSourceNode.isExtractedToContextPreview ? -24.0 : 0.0, 0.0, 0.0)
-                                transition.updateFrame(node: mutualContactIndicatorNode, frame: mutualContactIndicatorLayout.frame(contentSize: nodeLayout.contentSize))
                             } else if let mutualContactIndicatorNode = strongSelf.mutualContactIndicatorNode {
                                 strongSelf.mutualContactIndicatorNode = nil
                                 mutualContactIndicatorNode.removeFromSupernode()
@@ -1496,13 +1499,6 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                                 strongSelf.avatarNode.view.addGestureRecognizer(avatarTapRecognizer)
                             }
                             strongSelf.avatarNode.isUserInteractionEnabled = item.storyStats != nil
-                            
-                            let transition: ContainedViewLayoutTransition
-                            if animated {
-                                transition = ContainedViewLayoutTransition.animated(duration: 0.4, curve: .spring)
-                            } else {
-                                transition = .immediate
-                            }
                             
                             let revealOffset: CGFloat = 0.0
                             

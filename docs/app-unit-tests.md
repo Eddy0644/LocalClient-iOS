@@ -24,11 +24,11 @@ finish queued transactions and cancel remaining pending sends during teardown. F
 the test log and outputs archive, since a native crash can prevent the archive from being finalized.
 CI builds the focused targets first and exports their generated launchers and dereferenced runfiles. Separate fresh
 free macOS jobs for Core acceptance, iPhone window geometry, send completion, presentation, lists, both recorded surfaces, and iPad
-window geometry restore them and invoke the unmodified rules_apple launchers through `build-system/run_prebuilt_ios_test.py`.
+window geometry restore only their own launchers and runfiles and invoke them through `build-system/run_prebuilt_ios_test.py`.
 No compiler or Bazel server runs on that test machine, and the retained artifact permits rerunning only the failed test
 job. All independent focused checks still run after a failure; any failure blocks the separate device archive job.
 Compilation, device packaging, Core acceptance, and iPhone/iPad window geometry retain `versions.json`'s Xcode 27.1 on
-`xcode-27`; Core, presentation and both window geometry jobs use the preinstalled iOS 27.0 runtime. The other execution workers use
+`xcode-27`; Core and both window geometry jobs use the preinstalled iOS 27.0 runtime. The other execution workers use
 `macos-26`, Xcode 26.6 and the preinstalled iOS 26.5 runtime; every prebuilt invocation selects its execution
 toolchain explicitly.
 Host search indexing is disabled and verified on `/` and `/System/Volumes/Data` before
@@ -117,7 +117,8 @@ its selected theme instead of relying on the production window's status-bar forw
 The workflow explicitly presents its owned device in Xcode 27's Device Hub via `devices://device/open?id=<UDID>`;
 `simctl bootstatus` alone only waits for a headless boot, not a presented display.
 Recorder startup is limited to five minutes; cold post-build initialization has exceeded three minutes. Shutdown
-is bounded, and forced recorder termination fails evidence capture. Phase markers and errors remain in the job log.
+is bounded. An early exit (for example a simulator reboot before a test launches) or forced recorder termination
+fails evidence capture. Phase markers and errors remain in the job log.
 The expanded UI target has a 15-minute Bazel limit: six independent switches in the language/theme matrix,
 persistence checks and eight member-presence variants share one target deadline. Per-control deadlines are unchanged.
 The UI step has a 35-minute deadline and uploads available evidence even when cancelled; optional touch-log

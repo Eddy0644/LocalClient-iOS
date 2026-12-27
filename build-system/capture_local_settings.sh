@@ -138,6 +138,10 @@ set +e
 STATUS=${PIPESTATUS[0]}
 set -e
 echo "Native UI test exited with status $STATUS; stopping recording."
+if ! kill -0 "$REC" 2>/dev/null; then
+  echo "The recorder exited before the native UI test ended; the video is incomplete." >&2
+  if [ "$STATUS" -eq 0 ]; then STATUS=1; fi
+fi
 if ! stop_recording; then
   if [ "$STATUS" -eq 0 ]; then STATUS=1; fi
 fi

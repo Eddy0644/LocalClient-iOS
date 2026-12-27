@@ -61,31 +61,31 @@ jobs:
         run: |
           set -euo pipefail
           TARGETS=(
-            //Tests/ChatLifecycleHarness:ChatSendCompletionTests
-            //Tests/ChatLifecycleHarness:ChatLifecycleUITests
-            //Tests/LocalSettingsHarness:LocalSettingsUITests
-            //submodules/Display:WindowKeyboardLayoutTests
-            //submodules/Display:WindowKeyboardLayoutIPadTests
-            //submodules/TelegramCore:ChatContextResultWidgetTests
-            //submodules/TelegramCore:LocalPrivacySettingsTests
-            //submodules/SettingsUI:SettingsUITests
-            //submodules/TelegramStringFormatting:TelegramStringFormattingTests
-            //submodules/TelegramUI/Components/ChatControllerInteraction:ChatControllerInteractionTests
-            //submodules/ContactsPeerItem:ContactsPeerItemTests
-            //submodules/ChatListUI:ChatListUITests
-            //submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode:PeerInfoPaneNodeTests
+            completion //Tests/ChatLifecycleHarness:ChatSendCompletionTests
+            surface //Tests/ChatLifecycleHarness:ChatLifecycleUITests
+            controls //Tests/LocalSettingsHarness:LocalSettingsUITests
+            window //submodules/Display:WindowKeyboardLayoutTests
+            ipad //submodules/Display:WindowKeyboardLayoutIPadTests
+            core //submodules/TelegramCore:ChatContextResultWidgetTests
+            core //submodules/TelegramCore:LocalPrivacySettingsTests
+            presentation //submodules/SettingsUI:SettingsUITests
+            presentation //submodules/TelegramStringFormatting:TelegramStringFormattingTests
+            lists //submodules/TelegramUI/Components/ChatControllerInteraction:ChatControllerInteractionTests
+            lists //submodules/ContactsPeerItem:ContactsPeerItemTests
+            lists //submodules/ChatListUI:ChatListUITests
+            lists //submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode:PeerInfoPaneNodeTests
           )
-          printf '%s\n' "${TARGETS[@]}" > "$RUNNER_TEMP/native-targets"
+          printf '%s %s\n' "${TARGETS[@]}" > "$RUNNER_TEMP/native-targets"
           # Make.py takes one label at a time. Keep independent compiler diagnostics in one run.
           FAILED=0
-          for TARGET in "${TARGETS[@]}"; do
+          while read -r SUITE TARGET; do
             python3 -u build-system/Make/Make.py \
               --bazelUserRoot="$RUNNER_TEMP/bazel" build --continueOnError \
               --configurationPath=build-input/ci-configuration.json \
               --codesigningInformationPath=build-input/codesigning \
               --configuration=debug_sim_arm64 --buildNumber=10000 \
               --target="$TARGET" 2>&1 | tee -a "$RUNNER_TEMP/build.log" || FAILED=1
-          done
+          done < "$RUNNER_TEMP/native-targets"
           exit "$FAILED"
 
       - name: Export prebuilt native tests
@@ -94,19 +94,21 @@ jobs:
           set -euo pipefail
           "$BAZEL_BINARY" --output_user_root="$RUNNER_TEMP/bazel" shutdown
           INPUTS=()
-          while read -r LABEL; do
+          mkdir -p "$RUNNER_TEMP/prebuilt-tests"
+          while read -r SUITE LABEL; do
             TARGET=${LABEL#//}
             TARGET=${TARGET/:/\/}
             INPUTS+=("bazel-bin/$TARGET" "bazel-bin/$TARGET.runfiles")
+            printf 'bazel-bin/%s\nbazel-bin/%s.runfiles\n' "$TARGET" "$TARGET" >> "$RUNNER_TEMP/prebuilt-tests/$SUITE.paths"
           done < "$RUNNER_TEMP/native-targets"
           # Dereference Bazel's build-machine symlinks; include only declared test runfiles.
-          tar -czhf "$RUNNER_TEMP/native-tests.tar.gz" "${INPUTS[@]}"
+          tar -czhf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz" "${INPUTS[@]}"
 
       - name: Upload prebuilt native tests
         uses: actions/upload-artifact@v4
         with:
           name: native-tests-${{ github.run_number }}
-          path: ${{ runner.temp }}/native-tests.tar.gz
+          path: ${{ runner.temp }}/prebuilt-tests/
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
@@ -140,7 +142,7 @@ jobs:
         include:
           - {suite: core, runner: xcode-27}
           - {suite: window, runner: xcode-27}
-          - {suite: presentation, runner: xcode-27}
+          - {suite: presentation, runner: macos-26}
           - {suite: completion, runner: macos-26}
           - {suite: surface, runner: macos-26}
           - {suite: controls, runner: macos-26}
@@ -188,8 +190,8 @@ jobs:
           name: native-tests-${{ github.run_number }}
           path: ${{ runner.temp }}/prebuilt-tests
 
-      - name: Restore prebuilt native tests
-        run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz"
+      - name: Restore only this suite's launchers and runfiles
+        run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz" -T "$RUNNER_TEMP/prebuilt-tests/${{ matrix.suite }}.paths"
 
       - name: Prepare settings simulator
         id: simulator
@@ -384,8 +386,8 @@ jobs:
           name: native-tests-${{ github.run_number }}
           path: ${{ runner.temp }}/prebuilt-tests
 
-      - name: Restore prebuilt native tests
-        run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz"
+      - name: Restore only iPad launchers and runfiles
+        run: tar -xzf "$RUNNER_TEMP/prebuilt-tests/native-tests.tar.gz" -T "$RUNNER_TEMP/prebuilt-tests/ipad.paths"
 
       - name: Prepare iPad simulator
         timeout-minutes: 10

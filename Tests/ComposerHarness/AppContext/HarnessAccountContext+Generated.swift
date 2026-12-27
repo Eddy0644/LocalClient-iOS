@@ -4,7 +4,7 @@
 //   python3 Tests/ComposerHarness/Tools/generate_harness_stubs.py \
 //     --source submodules/AccountContext/Sources/AccountContext.swift \
 //     --protocol AccountContext --conformer HarnessAccountContext \
-//     --exclude sharedContext,account,engine,currentLimitsConfiguration,currentAppConfiguration,animationCache,animationRenderer,peerNameColors,animatedEmojiStickersValue,currentContentSettings,isPremium,userLimits,getAppConfigValue,fetchManager \
+//     --exclude sharedContext,account,engine,currentLimitsConfiguration,currentAppConfiguration,animationCache,animationRenderer,peerNameColors,animatedEmojiStickersValue,currentContentSettings,isPremium,userLimits,getAppConfigValue,fetchManager,peerChannelMemberCategoriesContextsManager \
 //     > Tests/ComposerHarness/AppContext/HarnessAccountContext+Generated.swift
 //
 // Every member here TRAPS and names itself. A stub returning a plausible constant is
@@ -41,9 +41,6 @@ extension HarnessAccountContext {
     }
     public var downloadedMediaStoreManager : DownloadedMediaStoreManager {
         fatalError("harness: AccountContext.downloadedMediaStoreManager is not provided")
-    }
-    public var peerChannelMemberCategoriesContextsManager : PeerChannelMemberCategoriesContextsManager {
-        fatalError("harness: AccountContext.peerChannelMemberCategoriesContextsManager is not provided")
     }
     public var wallpaperUploadManager : WallpaperUploadManager? {
         fatalError("harness: AccountContext.wallpaperUploadManager is not provided")

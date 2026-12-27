@@ -8,10 +8,13 @@ import MultiAnimationRenderer
 import DCTAnimationCacheImpl
 import DCTMultiAnimationRendererImpl
 import FetchManagerImpl
+import TemporaryCachedPeerDataManager
 
 /// The live members are the ones `ChatTextInputPanelNode` actually reads. Everything else lives in
 /// `HarnessAccountContext+Generated.swift` and traps.
 public final class HarnessAccountContext: AccountContext {
+    // The real profile header asks for cached gallery entries even on a peer with no photo.
+    public let peerChannelMemberCategoriesContextsManager = PeerChannelMemberCategoriesContextsManager()
     private let harnessAccount: HarnessAccount
     private let sharedContextValue: HarnessSharedAccountContext
     private let limits: Atomic<LimitsConfiguration>

@@ -180,11 +180,12 @@ final class ContactsControlsProof: ViewController {
         let sideInsets = peerInfoSideInsets(layout: layout)
         let state = PeerInfoState(isEditing: false, selectedMessageIds: nil, selectedStoryIds: nil, paneIsReordering: false, updatingAvatar: nil, updatingBio: nil, updatingNote: nil, avatarUploadProgress: nil, highlightedButton: nil, isEditingBirthDate: false, updatingBirthDate: nil, personalChannels: nil)
         let rating = TelegramStarRating(level: 3, currentLevelStars: 1000, stars: 1600, nextLevelStars: 2000)
+        let card = WalletCard(address: "offline", balance: 12_500_000_000, stickers: [])
         let height = self.header.update(
             width: layout.size.width, containerHeight: layout.size.height, containerInset: sideInsets.base, sideInsets: sideInsets,
             statusBarHeight: layout.statusBarHeight ?? 0, navigationHeight: (layout.statusBarHeight ?? 0) + 44, presentedInFormSheet: false,
             isMediaOnly: false, contentOffset: 0, paneContainerY: layout.size.height, presentationData: self.presentation, peer: self.peer,
-            cachedData: CachedUserData().withUpdatedStarRating(rating), threadData: nil, peerNotificationSettings: nil, threadNotificationSettings: nil, globalNotificationSettings: nil,
+            cachedData: CachedUserData().withUpdatedStarRating(rating).withUpdatedWalletCard(card), threadData: nil, peerNotificationSettings: nil, threadNotificationSettings: nil, globalNotificationSettings: nil,
             statusData: PeerInfoStatusData(text: "last seen recently", isActivity: false, key: nil), panelStatusData: (nil, nil, nil),
             isSecretChat: false, isContact: true, isSettings: false, state: state, profileGiftsContext: nil, screenData: nil, isSearching: false,
             metrics: layout.metrics, deviceMetrics: layout.deviceMetrics, transition: .immediate, additive: false, animateHeader: false

@@ -42,6 +42,8 @@ private final class ContactSyncManagerImpl {
     private var operations: [ContactSyncOperation] = []
     
     private var lastContactPresencesRequestTimestamp: Double?
+    private var lastRelationshipRefresh: TimeInterval?
+    private var refreshRelationshipsOnNextSync = false
     private var reimportAttempts: [TelegramDeviceContactImportIdentifier: Double] = [:]
     
     private let importableContactsDisposable = MetaDisposable()
@@ -101,6 +103,17 @@ private final class ContactSyncManagerImpl {
         }))
     }
     
+    func refreshContactRelationships() {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let last = self.lastRelationshipRefresh, now - last < 120.0 { return }
+        self.refreshRelationshipsOnNextSync = true
+        // Upgrade a queued sync rather than replacing its pending address book import.
+        for operation in self.operations where !operation.isRunning {
+            if case .sync = operation.content { return }
+        }
+        self.addOperation(.sync(importableContacts: nil))
+    }
+
     func addOperation(_ content: ContactSyncOperationContent) {
         let id = self.nextId
         self.nextId += 1
@@ -165,6 +178,11 @@ private final class ContactSyncManagerImpl {
                     completion()
                 }))
             case let .sync(importableContacts):
+                let refreshRelationships = self.refreshRelationshipsOnNextSync
+                if refreshRelationships {
+                    self.refreshRelationshipsOnNextSync = false
+                    self.lastRelationshipRefresh = ProcessInfo.processInfo.systemUptime
+                }
                 let importSignal: Signal<PushDeviceContactsResult, NoError>
                 if let importableContacts = importableContacts {
                     importSignal = pushDeviceContacts(accountPeerId: self.accountPeerId, postbox: self.postbox, network: self.network, importableContacts: importableContacts, reimportAttempts: self.reimportAttempts)
@@ -172,7 +190,7 @@ private final class ContactSyncManagerImpl {
                     importSignal = .single(PushDeviceContactsResult(addedReimportAttempts: [:]))
                 }
                 disposable.add(
-                    (syncContactsOnce(network: self.network, postbox: self.postbox, accountPeerId: self.accountPeerId)
+                    (syncContactsOnce(network: self.network, postbox: self.postbox, accountPeerId: self.accountPeerId, refreshRelationships: refreshRelationships)
                     |> mapToSignal { _ -> Signal<PushDeviceContactsResult, NoError> in
                     }
                     |> then(importSignal)
@@ -394,5 +412,9 @@ final class ContactSyncManager {
         self.impl.with { impl in
             impl.beginSync(importableContacts: importableContacts)
         }
+    }
+
+    func refreshContactRelationships() {
+        self.impl.with { $0.refreshContactRelationships() }
     }
 }

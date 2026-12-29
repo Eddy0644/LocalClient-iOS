@@ -247,6 +247,22 @@ final class LocalPrivacySettingsTests: XCTestCase {
         XCTAssertEqual(EnginePeer.Presence(scoped), EnginePeer.Presence(raw))
     }
 
+    func testHidingProfileBalancesOnlyAffectsOtherPeopleOnThisAccount() throws {
+        let suite = "LocalPrivacySettingsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = LocalPrivacySettings(defaults: defaults)
+        settings.update(accountPeerId: self.accountId) { $0.hideProfileBalance = true }
+        let reopened = LocalPrivacySettings(defaults: defaults)
+        let hidden = reopened.current(accountPeerId: self.accountId)
+        XCTAssertTrue(hidden.shouldHideProfileBalance(accountPeerId: self.accountId, peerId: self.peerId))
+        XCTAssertFalse(hidden.shouldHideProfileBalance(accountPeerId: self.accountId, peerId: self.accountId))
+        XCTAssertFalse(hidden.hideProfileLevel)
+        XCTAssertFalse(reopened.current(accountPeerId: self.otherAccountId).hideProfileBalance)
+        reopened.update(accountPeerId: self.accountId) { $0.hideProfileBalance = false }
+        XCTAssertFalse(reopened.current(accountPeerId: self.accountId).shouldHideProfileBalance(accountPeerId: self.accountId, peerId: self.peerId))
+    }
+
     func testPausingApproximationKeepsTheOldListAndIndependentPrivacyRules() throws {
         let suite = "LocalPrivacySettingsTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

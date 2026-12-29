@@ -57,6 +57,79 @@ final class LocalPrivacyTrafficTests: XCTestCase {
         super.tearDown()
     }
 
+    private func contactSnapshot(_ rows: [(Int64, Bool)]) -> Api.contacts.Contacts {
+        let contacts: [Api.Contact] = rows.map { id, mutual in
+            .contact(.init(userId: id, mutual: mutual ? .boolTrue : .boolFalse))
+        }
+        return .contacts(.init(contacts: contacts, savedCount: Int32(rows.count), users: rows.map { StateSyncApi.user(id: $0.0) }))
+    }
+
+    func testOneContactRefreshUpdatesBothDirectionsInAnOpenListWithoutOpeningChats() throws {
+        let second = StateSyncFixture.userPeerId(1002)
+        self.fixture.seedPeers([StateSyncFixture.makeUser(id: second, accessHash: 43, firstName: "Second").withUpdatedFlags([.mutualContact, .isPremium])])
+        self.fixture.transaction { $0.replaceContactPeerIds([self.peerId, second]) }
+        let engine = TelegramEngine(account: self.makeAccount())
+        let flags = self.fixture.observe(engine.data.subscribe(TelegramEngine.EngineData.Item.Contacts.List(includePresences: true))
+        |> map { list -> [PeerId: Bool] in
+            var result: [PeerId: Bool] = [:]
+            for case let .user(user) in list.peers { result[user.id] = user.flags.contains(.mutualContact) }
+            return result
+        })
+        flags.wait { $0.last == [self.peerId: false, second: true] }
+        let method = "contacts.getContacts"
+        self.server.on(method, .hold)
+        engine.contacts.refreshContactRelationships()
+        XCTAssertTrue(self.server.waitForRequest(method))
+        engine.contacts.refreshContactRelationships()
+        XCTAssertTrue(self.server.release(method, with: .result(self.contactSnapshot([(1002, false), (1001, true)]))))
+        flags.wait { $0.last == [self.peerId: true, second: false] }
+        let updated = try XCTUnwrap(self.fixture.peer(second) as? TelegramUser)
+        XCTAssertEqual(updated.firstName, "Second")
+        XCTAssertTrue(updated.flags.contains(.isPremium))
+        engine.contacts.refreshContactRelationships()
+        XCTAssertFalse(self.server.waitForRequest(method, count: 2, timeout: 0.1))
+        XCTAssertEqual(self.server.requests.filter { $0.name == method }.map(\.payload), [Api.functions.contacts.getContacts(hash: 0).1.makeData()])
+        XCTAssertFalse(self.server.requestNames.contains("users.getUsers"))
+        XCTAssertFalse(self.server.requestNames.contains("users.getFullUser"))
+    }
+
+    func testContactSyncHydratesUnresolvedIdsAndPreservesEditsDuringRequest() throws {
+        let absent = StateSyncFixture.userPeerId(1002)
+        let added = StateSyncFixture.userPeerId(1003)
+        let remote = StateSyncFixture.userPeerId(1004)
+        self.fixture.seedPeers([StateSyncFixture.makeUser(id: added, accessHash: 44, firstName: "Added")])
+        self.fixture.transaction { $0.replaceContactPeerIds([self.peerId, absent]) }
+        self.server.on("contacts.getContacts", .hold)
+        let completed = expectation(description: "contact sync")
+        let request = syncContactsOnce(network: self.network, postbox: self.fixture.postbox, accountPeerId: self.accountId).start(completed: { completed.fulfill() })
+        defer { request.dispose() }
+        XCTAssertTrue(self.server.waitForRequest("contacts.getContacts"))
+        self.fixture.transaction { $0.replaceContactPeerIds([added, absent]) }
+        XCTAssertTrue(self.server.release("contacts.getContacts", with: .result(self.contactSnapshot([(1001, true), (1002, true), (1004, false)]))))
+        wait(for: [completed], timeout: 5)
+        XCTAssertEqual(self.fixture.transaction { $0.getContactPeerIds() }, Set([absent, added, remote]))
+        XCTAssertTrue(try XCTUnwrap(self.fixture.peer(absent) as? TelegramUser).flags.contains(.mutualContact))
+        XCTAssertFalse(try XCTUnwrap(self.fixture.peer(remote) as? TelegramUser).flags.contains(.mutualContact))
+        XCTAssertEqual((self.fixture.peer(added) as? TelegramUser)?.firstName, "Added")
+    }
+
+    func testInitialContactBatchSurvivesMinUsersNotModifiedAndNetworkFailure() throws {
+        let method = "contacts.getContacts"
+        self.server.on(method, .result(self.contactSnapshot([(1001, true), (1002, false)])))
+        self.server.on(method, .result(Api.contacts.Contacts.contactsNotModified))
+        self.server.on(method, .error(code: 420, text: "FLOOD_WAIT_60"))
+        for _ in 0 ..< 3 {
+            _ = self.fixture.wait(syncContactsOnce(network: self.network, postbox: self.fixture.postbox, accountPeerId: self.accountId))
+            XCTAssertEqual(self.fixture.transaction { $0.getContactPeerIds() }, Set([self.peerId, StateSyncFixture.userPeerId(1002)]))
+            XCTAssertTrue(try XCTUnwrap(self.fixture.peer(self.peerId) as? TelegramUser).flags.contains(.mutualContact))
+        }
+        let minimal = Api.User.user(.init(flags: 1 << 20, flags2: 0, id: 1001, accessHash: nil, firstName: nil, lastName: nil, username: nil, phone: nil, photo: nil, status: nil, botInfoVersion: nil, restrictionReason: nil, botInlinePlaceholder: nil, langCode: nil, emojiStatus: nil, usernames: nil, storiesMaxId: nil, color: nil, profileColor: nil, botActiveUsers: nil, botVerificationIcon: nil, sendPaidMessagesStars: nil, linkedCommunityId: nil))
+        self.fixture.transaction { updatePeers(transaction: $0, accountPeerId: self.accountId, peers: AccumulatedPeers(users: [minimal])) }
+        XCTAssertTrue(try XCTUnwrap(self.fixture.peer(self.peerId) as? TelegramUser).flags.contains(.mutualContact))
+        self.fixture.transaction { updatePeers(transaction: $0, accountPeerId: self.accountId, peers: AccumulatedPeers(users: [StateSyncApi.user(id: 1001)])) }
+        XCTAssertFalse(try XCTUnwrap(self.fixture.peer(self.peerId) as? TelegramUser).flags.contains(.mutualContact))
+    }
+
     func testReceiptKindsCancelHeldRequestsWithoutReplayingOnDisable() throws {
         let cases: [(LocalPrivacyReceiptKind, WritableKeyPath<LocalPrivacyPreferences, Bool>, String, () -> Signal<Bool, MTRpcError>)] = [
             (.messages, \.suppressReadReceipts, "messages.readHistory", {

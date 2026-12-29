@@ -283,12 +283,13 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     
     private var currentStarRating: TelegramStarRating?
     private var currentPendingStarRating: TelegramStarPendingRating?
-    private var hideProfileLevel = false
+    private var localAppearance: LocalPrivacyPreferences
     private var localAppearanceDisposable: Disposable?
     
     init(context: AccountContext, controller: PeerInfoScreenImpl, avatarInitiallyExpanded: Bool, isOpenedFromChat: Bool, isMediaOnly: Bool, isSettings: Bool, isMyProfile: Bool, forumTopicThreadId: Int64?, chatLocation: ChatLocation) {
         self.context = context
         self.controller = controller
+        self.localAppearance = LocalPrivacySettings.shared.current(accountPeerId: context.account.peerId)
         self.isAvatarExpanded = avatarInitiallyExpanded
         self.isOpenedFromChat = isOpenedFromChat
         self.isSettings = isSettings
@@ -461,11 +462,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
 
         self.localAppearanceDisposable = (LocalPrivacySettings.shared.signal(accountPeerId: context.account.peerId)
         |> distinctUntilChanged(isEqual: { lhs, rhs in
-            lhs.hideProfileLevel == rhs.hideProfileLevel && lhs.localPremium == rhs.localPremium && lhs.hideOwnPremium == rhs.hideOwnPremium
+            lhs.hideProfileLevel == rhs.hideProfileLevel && lhs.hideProfileBalance == rhs.hideProfileBalance && lhs.localPremium == rhs.localPremium && lhs.hideOwnPremium == rhs.hideOwnPremium
         })
         |> deliverOnMainQueue).start(next: { [weak self] preferences in
             guard let self else { return }
-            self.hideProfileLevel = preferences.hideProfileLevel
+            self.localAppearance = preferences
             self.requestUpdateLayout?(false)
         })
     }
@@ -703,7 +704,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         let currentSavedMusic = self.profileMusic(peer: peer, screenData: screenData)
         let currentWalletBalance: Int64?
-        if !self.isSettings, let balance = (screenData?.cachedData as? CachedUserData)?.walletCard?.balance, balance >= 100_000_000 {
+        if !self.isSettings, !self.localAppearance.shouldHideProfileBalance(accountPeerId: self.context.account.peerId, peerId: peer?.id),
+           let balance = (cachedData as? CachedUserData)?.walletCard?.balance, balance >= 100_000_000 {
             currentWalletBalance = balance
         } else {
             currentWalletBalance = nil
@@ -1462,7 +1464,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         var subtitleRatingSize: CGSize?
 
         if let cachedData = cachedData as? CachedUserData, let starRating = cachedData.starRating,
-           !self.hideProfileLevel || peer?.id == self.context.account.peerId {
+           !self.localAppearance.hideProfileLevel || peer?.id == self.context.account.peerId {
             self.currentStarRating = starRating
             self.currentPendingStarRating = cachedData.pendingStarRating
         } else {
@@ -2683,6 +2685,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
             if let balanceView = balance.view {
                 balanceView.isAccessibilityElement = true
+                balanceView.accessibilityIdentifier = "peerInfo.walletBalance"
                 balanceView.accessibilityLabel = presentationData.strings.Wallet_Send_Balance(formattedBalance).string
                 balanceView.accessibilityTraits = .button
                 if balanceView.superview == nil {

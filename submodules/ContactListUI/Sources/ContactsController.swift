@@ -66,6 +66,7 @@ public class ContactsController: ViewController {
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
     private var permissionWarningDisposable: Disposable?
+    private let contactRefreshDisposable = MetaDisposable()
     private var selectionDisposable: Disposable?
     private var actionDisposable = MetaDisposable()
     private let sortOrderPromise = Promise<ContactsSortOrder>()
@@ -161,6 +162,7 @@ public class ContactsController: ViewController {
     deinit {
         self.presentationDataDisposable?.dispose()
         self.permissionWarningDisposable?.dispose()
+        self.contactRefreshDisposable.dispose()
         self.actionDisposable.dispose()
         self.selectionDisposable?.dispose()
     }
@@ -406,6 +408,12 @@ public class ContactsController: ViewController {
         
         self.contactsNode.didAppear = true
         self.contactsNode.contactListNode.enableUpdates = true
+        self.contactRefreshDisposable.set((self.context.sharedContext.applicationBindings.applicationInForeground
+        |> distinctUntilChanged).start(next: { [weak self] foreground in
+            if foreground {
+                self?.context.engine.contacts.refreshContactRelationships()
+            }
+        }))
     }
     
     override public func viewDidAppear(_ animated: Bool) {
@@ -423,6 +431,7 @@ public class ContactsController: ViewController {
         super.viewDidDisappear(animated)
         
         self.hasAppeared = false
+        self.contactRefreshDisposable.set(nil)
         self.contactsNode.contactListNode.enableUpdates = false
     }
     

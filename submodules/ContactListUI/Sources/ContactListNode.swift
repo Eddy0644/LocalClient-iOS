@@ -1145,6 +1145,8 @@ public final class ContactListNode: ASDisplayNode {
                 }
                     
                 if value {
+                    // Don't hold a freshly received relationship snapshot behind the cached first frame.
+                    let updateInterval = self.interaction?.displayMutualContactIndicators == true ? 0.5 : 5.0
                     self.contactPeersViewPromise.set(combineLatest(
                         self.context.engine.data.subscribe(
                             TelegramEngine.EngineData.Item.Contacts.List(includePresences: true),
@@ -1157,7 +1159,7 @@ public final class ContactListNode: ASDisplayNode {
                         return .single((next.0, next.1, contactsWithPremiumRequired, contactsWithStories))
                         |> then(
                             .complete()
-                            |> delay(5.0, queue: Queue.concurrentDefaultQueue())
+                            |> delay(updateInterval, queue: Queue.concurrentDefaultQueue())
                         )
                     })
                 } else {

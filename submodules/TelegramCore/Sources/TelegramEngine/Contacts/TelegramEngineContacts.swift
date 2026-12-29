@@ -10,6 +10,11 @@ public extension TelegramEngine {
             self.account = account
         }
 
+        /// Refresh mutual contact flags in one rate-limited account-wide request.
+        public func refreshContactRelationships() {
+            self.account.contactSyncManager.refreshContactRelationships()
+        }
+
         public func deleteContactPeerInteractively(peerId: PeerId) -> Signal<Never, NoError> {
             return _internal_deleteContactPeerInteractively(account: self.account, peerId: peerId)
         }

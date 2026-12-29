@@ -23,6 +23,7 @@ public struct LocalPrivacyPreferences: Equatable {
     }
     public var hideStories: Bool
     public var hideProfileLevel: Bool
+    public var hideProfileBalance: Bool
     public var hideWhen: Bool
     /// Suppresses only proactive online-status updates, not activity caused by normal account traffic.
     public var ghostMode: Bool
@@ -34,10 +35,11 @@ public struct LocalPrivacyPreferences: Equatable {
     public var approximateLastSeenEnabled: Bool
     public var approximatePeerIds: Set<EnginePeer.Id>
 
-    public init(hideOwnPremium: Bool = false, localPremium: Bool = false, hideStories: Bool = false, hideProfileLevel: Bool = false, hideWhen: Bool = false, ghostMode: Bool = false, forceOffline: Bool = false, suppressReadReceipts: Bool = false, suppressTyping: Bool = false, suppressStoryReads: Bool = false, scheduleMessages: Bool = false, approximateLastSeenEnabled: Bool = true, approximatePeerIds: Set<EnginePeer.Id> = []) {
+    public init(hideOwnPremium: Bool = false, localPremium: Bool = false, hideStories: Bool = false, hideProfileLevel: Bool = false, hideProfileBalance: Bool = false, hideWhen: Bool = false, ghostMode: Bool = false, forceOffline: Bool = false, suppressReadReceipts: Bool = false, suppressTyping: Bool = false, suppressStoryReads: Bool = false, scheduleMessages: Bool = false, approximateLastSeenEnabled: Bool = true, approximatePeerIds: Set<EnginePeer.Id> = []) {
         self.premiumOverride = hideOwnPremium ? false : (localPremium ? true : nil)
         self.hideStories = hideStories
         self.hideProfileLevel = hideProfileLevel
+        self.hideProfileBalance = hideProfileBalance
         self.hideWhen = hideWhen
         self.ghostMode = ghostMode
         self.forceOffline = forceOffline
@@ -47,6 +49,11 @@ public struct LocalPrivacyPreferences: Equatable {
         self.scheduleMessages = scheduleMessages
         self.approximateLastSeenEnabled = approximateLastSeenEnabled
         self.approximatePeerIds = approximatePeerIds
+    }
+
+    /// The local filter applies to the profile header, never to the account's own balance.
+    public func shouldHideProfileBalance(accountPeerId: EnginePeer.Id, peerId: EnginePeer.Id?) -> Bool {
+        return self.hideProfileBalance && peerId != accountPeerId
     }
 }
 
@@ -167,6 +174,7 @@ public final class LocalPrivacySettings {
             localPremium: stored["localPremium"] as? Bool ?? false,
             hideStories: stored["hideStories"] as? Bool ?? false,
             hideProfileLevel: stored["hideProfileLevel"] as? Bool ?? false,
+            hideProfileBalance: stored["hideProfileBalance"] as? Bool ?? false,
             hideWhen: stored["hideWhen"] as? Bool ?? false,
             // This deliberately does not import legacy, broader Ghost Mode preferences.
             ghostMode: stored["suppressProactiveOnlineStatus"] as? Bool ?? false,
@@ -203,6 +211,7 @@ public final class LocalPrivacySettings {
             "localPremium": value.localPremium,
             "hideStories": value.hideStories,
             "hideProfileLevel": value.hideProfileLevel,
+            "hideProfileBalance": value.hideProfileBalance,
             "hideWhen": value.hideWhen,
             "suppressProactiveOnlineStatus": value.ghostMode,
             "forceOffline": value.forceOffline,

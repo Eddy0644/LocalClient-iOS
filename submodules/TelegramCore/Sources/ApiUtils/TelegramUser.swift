@@ -76,7 +76,7 @@ extension TelegramUser {
             }
             
             var userFlags: UserInfoFlags = []
-            if (flags & (1 << 12)) != 0 {
+            if !isMin && (flags & (1 << 12)) != 0 {
                 userFlags.insert(.mutualContact)
             }
             if (flags & (1 << 17)) != 0 {
@@ -222,10 +222,8 @@ extension TelegramUser {
                     }
 
                     if let lhs = lhs {
-                        var userFlags: UserInfoFlags = []
-                        if (flags & (1 << 12)) != 0 {
-                            userFlags.insert(.mutualContact)
-                        }
+                        // A min user does not carry authoritative contact information.
+                        var userFlags = lhs.flags.intersection(.mutualContact)
                         if (flags & (1 << 17)) != 0 {
                             userFlags.insert(.isVerified)
                         }
@@ -345,7 +343,7 @@ extension TelegramUser {
         if let rhsAccessHash = rhs.accessHash, case .personal = rhsAccessHash {
             return rhs
         } else {
-            var userFlags: UserInfoFlags = []
+            var userFlags = lhs.flags.intersection(.mutualContact)
             if rhs.flags.contains(.isVerified) {
                 userFlags.insert(.isVerified)
             }

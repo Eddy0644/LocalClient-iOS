@@ -2,35 +2,6 @@ import Foundation
 internal import TelegramApi
 import Postbox
 import SwiftSignalKit
-import CryptoUtils
-
-private func md5(_ data: Data) -> Data {
-    return data.withUnsafeBytes { rawBytes -> Data in
-        let bytes = rawBytes.baseAddress!
-
-        return CryptoMD5(bytes, Int32(data.count))
-    }
-}
-
-private func updatedRemoteContactPeers(network: Network, hash: Int64) -> Signal<(AccumulatedPeers, Int32)?, NoError> {
-    return network.request(Api.functions.contacts.getContacts(hash: hash), automaticFloodWait: false)
-    |> map(Optional.init)
-    |> `catch` { _ -> Signal<Api.contacts.Contacts?, NoError> in
-        return .single(nil)
-    }
-    |> map { result -> (AccumulatedPeers, Int32)? in
-        guard let result = result else {
-            return nil
-        }
-        switch result {
-        case .contactsNotModified:
-            return nil
-        case let .contacts(contactsData):
-            let (savedCount, users) = (contactsData.savedCount, contactsData.users)
-            return (AccumulatedPeers(users: users), savedCount)
-        }
-    }
-}
 
 private func hashForCountAndIds(count: Int32, ids: [Int64]) -> Int64 {
     var acc: UInt64 = 0
@@ -43,57 +14,94 @@ private func hashForCountAndIds(count: Int32, ids: [Int64]) -> Int64 {
     return finalizeInt64Hash(acc)
 }
 
-func syncContactsOnce(network: Network, postbox: Postbox, accountPeerId: PeerId) -> Signal<Never, NoError> {
-    let initialContactPeerIdsHash = postbox.transaction { transaction -> Int64 in
-        let contactPeerIds = transaction.getContactPeerIds()
-        let totalCount = transaction.getRemoteContactCount()
-        let peerIds = Set(contactPeerIds.filter({ $0.namespace == Namespaces.Peer.CloudUser }))
-        return hashForCountAndIds(count: totalCount, ids: peerIds.map({ $0.id._internalGetInt64Value() }).sorted())
+@discardableResult
+private func applyContactRelationships(transaction: Transaction, ids: Set<PeerId>, mutual: [PeerId: Bool]) -> Set<PeerId> {
+    var changed: [Peer] = []
+    var missing = Set<PeerId>()
+    for id in ids {
+        guard let isMutual = mutual[id] else { continue }
+        guard let user = transaction.getPeer(id) as? TelegramUser else {
+            missing.insert(id)
+            continue
+        }
+        guard user.flags.contains(.mutualContact) != isMutual else { continue }
+        // Change just this bit on the current record, not a possibly older copy of the profile.
+        changed.append(user.withUpdatedFlags(isMutual ? user.flags.union(.mutualContact) : user.flags.subtracting(.mutualContact)))
     }
-
-    let updatedPeers = initialContactPeerIdsHash
-    |> mapToSignal { hash -> Signal<(AccumulatedPeers, Int32)?, NoError> in
-        return updatedRemoteContactPeers(network: network, hash: hash)
+    if !changed.isEmpty {
+        transaction.updatePeersInternal(changed, update: { _, updated in updated })
     }
+    return missing
+}
 
-    let appliedUpdatedPeers = updatedPeers
-    |> mapToSignal { peersAndPresences -> Signal<Never, NoError> in
-        if let (peers, totalCount) = peersAndPresences {
+func syncContactsOnce(network: Network, postbox: Postbox, accountPeerId: PeerId, refreshRelationships: Bool = false) -> Signal<Never, NoError> {
+    return postbox.transaction { transaction -> (Set<PeerId>, Int64) in
+        let ids = transaction.getContactPeerIds()
+        // Telegram's contacts hash covers saved_count and IDs, not Contact.mutual.
+        if refreshRelationships {
+            return (ids, 0)
+        }
+        let userIds = ids.compactMap { $0.namespace == Namespaces.Peer.CloudUser ? $0.id._internalGetInt64Value() : nil }
+        return (ids, hashForCountAndIds(count: transaction.getRemoteContactCount(), ids: userIds.sorted()))
+    }
+    |> mapToSignal { initialIds, hash -> Signal<Never, NoError> in
+        return network.request(Api.functions.contacts.getContacts(hash: hash), automaticFloodWait: false)
+        |> `catch` { _ -> Signal<Api.contacts.Contacts, NoError> in .complete() }
+        |> mapToSignal { response -> Signal<Never, NoError> in
+            guard case let .contacts(data) = response else { return .complete() }
+            var mutual: [PeerId: Bool] = [:]
+            for case let .contact(contact) in data.contacts {
+                let id = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(contact.userId))
+                if case .boolTrue = contact.mutual {
+                    mutual[id] = true
+                } else {
+                    mutual[id] = false
+                }
+            }
             return postbox.transaction { transaction -> Signal<Void, NoError> in
-                let previousIds = transaction.getContactPeerIds()
-                let wasEmpty = previousIds.isEmpty
-                
-                transaction.replaceRemoteContactCount(totalCount)
-                
-                if wasEmpty {
-                    let users = Array(peers.users.values)
+                let currentIds = transaction.getContactPeerIds()
+                transaction.replaceRemoteContactCount(data.savedCount)
+                if initialIds.isEmpty && currentIds.isEmpty {
+                    let users = data.users.filter { mutual[$0.peerId] != nil }
                     var insertSignal: Signal<Void, NoError> = .complete()
                     for s in stride(from: 0, to: users.count, by: 500) {
                         let partUsers = Array(users[s ..< min(s + 500, users.count)])
                         let partSignal = postbox.transaction { transaction -> Void in
-                            updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: AccumulatedPeers(users: partUsers))
-                            var updatedIds = transaction.getContactPeerIds()
-                            updatedIds.formUnion(partUsers.map { $0.peerId })
-                            transaction.replaceContactPeerIds(updatedIds)
+                            let part = AccumulatedPeers(users: partUsers)
+                            updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: part)
+                            let ids = Set(part.users.keys)
+                            applyContactRelationships(transaction: transaction, ids: ids, mutual: mutual)
+                            transaction.replaceContactPeerIds(transaction.getContactPeerIds().union(ids))
                         }
                         |> delay(0.1, queue: Queue.concurrentDefaultQueue())
                         insertSignal = insertSignal |> then(partSignal)
                     }
-                    
                     return insertSignal
-                } else {
-                    transaction.replaceContactPeerIds(Set(peers.users.keys))
-                    return .complete()
                 }
+
+                var ids = Set(mutual.keys)
+                // A local add or delete while getContacts was in flight wins over its snapshot.
+                if initialIds != currentIds {
+                    ids.subtract(initialIds.subtracting(currentIds))
+                    ids.formUnion(currentIds.subtracting(initialIds))
+                }
+                // Older versions could store a contact ID without its corresponding peer.
+                var missing = applyContactRelationships(transaction: transaction, ids: currentIds, mutual: mutual)
+                missing.formUnion(ids.subtracting(currentIds))
+                if !missing.isEmpty {
+                    let peers = AccumulatedPeers(users: data.users.filter { missing.contains($0.peerId) })
+                    updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: peers)
+                    applyContactRelationships(transaction: transaction, ids: missing, mutual: mutual)
+                }
+                if ids != currentIds {
+                    transaction.replaceContactPeerIds(ids)
+                }
+                return .complete()
             }
             |> switchToLatest
             |> ignoreValues
-        } else {
-            return .complete()
         }
     }
-    
-    return appliedUpdatedPeers
 }
 
 func _internal_deleteContactPeerInteractively(account: Account, peerId: PeerId) -> Signal<Never, NoError> {

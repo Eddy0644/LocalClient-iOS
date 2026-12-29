@@ -11,7 +11,8 @@ final class MutableContactPeersView: MutablePostboxView {
         var peers: [PeerId: Peer] = [:]
         var peerPresences: [PeerId: PeerPresence] = [:]
 
-        for peerId in postbox.contactsTable.get() {
+        let peerIds = postbox.contactsTable.get()
+        for peerId in peerIds {
             if let peer = postbox.peerTable.get(peerId) {
                 peers[peerId] = peer
             }
@@ -23,7 +24,7 @@ final class MutableContactPeersView: MutablePostboxView {
         }
 
         self.peers = peers
-        self.peerIds = Set<PeerId>(peers.map { $0.0 })
+        self.peerIds = peerIds
         self.peerPresences = peerPresences
         self.accountPeer = accountPeerId.flatMap(postbox.peerTable.get)
         self.includePresences = includePresences
@@ -54,6 +55,14 @@ final class MutableContactPeersView: MutablePostboxView {
             }
 
             if !removedPeerIds.isEmpty || !addedPeerIds.isEmpty {
+                updated = true
+            }
+        }
+
+        // A contact can change without either a membership or a presence change.
+        for (peerId, peer) in transaction.currentUpdatedPeers where self.peerIds.contains(peerId) {
+            if self.peers[peerId]?.isEqual(peer) != true {
+                self.peers[peerId] = peer
                 updated = true
             }
         }

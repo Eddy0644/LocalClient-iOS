@@ -17,6 +17,8 @@ final class LocalControlsUITests: XCTestCase {
             let hidden = app.buttons[chinese ? "隐藏本账户 Premium" : "Hide My Premium"]
             let stories = app.buttons[chinese ? "隐藏 Stories" : "Hide Stories"]
             let level = app.buttons[chinese ? "隐藏他人资料页等级" : "Hide Others’ Profile Levels"]
+            let hideBalance = app.buttons[chinese ? "隐藏他人资料页 Money 余额" : "Hide Others’ Money Balances"]
+            let balance = app.buttons["peerInfo.walletBalance"]
             let approximate = app.buttons[chinese ? "模糊在线时间" : "Approximate Last Seen"]
             let sendNow = app.buttons[chinese ? "立即发送" : "Send Now"]
             let mutualLabel = chinese ? "双向联系人" : "Mutual contact"
@@ -38,6 +40,8 @@ final class LocalControlsUITests: XCTestCase {
             contacts.tap()
             XCTAssertTrue(mutual.waitForExistence(timeout: 10))
             XCTAssertTrue(rating.waitForExistence(timeout: 5))
+            XCTAssertTrue(balance.waitForExistence(timeout: 5))
+            XCTAssertTrue(balance.label.contains("12"))
             XCTAssertTrue((mutual.value as? String)?.contains(mutualLabel) == true)
             XCTAssertFalse((app.buttons["One-way peer"].value as? String)?.contains(mutualLabel) == true)
             self.capture(app, "\(theme)-contacts-rating")
@@ -75,6 +79,7 @@ final class LocalControlsUITests: XCTestCase {
                 self.capture(app, "\(theme)-premium-\(count)")
                 self.toggle(stories, app: app, on: enable)
                 self.toggle(level, app: app, on: enable)
+                self.toggle(hideBalance, app: app, on: enable)
                 self.capture(app, "\(theme)-appearance-\(count)")
                 self.toggle(approximate, app: app, on: !enable)
                 self.capture(app, "\(theme)-approximation-\(count)")
@@ -86,6 +91,8 @@ final class LocalControlsUITests: XCTestCase {
                 contacts.tap()
                 XCTAssertTrue(mutual.waitForExistence(timeout: 5))
                 XCTAssertEqual(rating.exists, !enable)
+                XCTAssertEqual(balance.exists, !enable)
+                XCTAssertTrue((mutual.value as? String)?.contains(mutualLabel) == true)
                 self.capture(app, "\(theme)-profile-\(count)")
                 chats.tap()
                 XCTAssertTrue(send.waitForExistence(timeout: 5))

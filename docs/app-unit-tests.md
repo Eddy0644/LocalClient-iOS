@@ -7,7 +7,10 @@ with `Make.py test --target <label>` (root `CLAUDE.md`, "Running tests").
 state or actual Premium messaging rights, including activity delivered through the real state-replay/Postbox path.
 It also exercises the real account presence manager: persisted startup, live toggles, foreground/background changes,
 account isolation, cancellation of online requests/refreshes, and coalesced activity-triggered offline updates.
-`LocalPrivacyTrafficTests` uses real Network serialization with ScriptedServer to check receipt cancellation and
+`LocalPrivacyTrafficTests` checks a live Contacts subscription across a batch that changes mutual flags in both
+directions without changing the contact list. It also covers missing peer records, edits during a refresh, partial
+user updates and keeping cached relationships after a failed or unchanged response.
+It uses real Network serialization with ScriptedServer to check receipt cancellation and
 no replay after disabling protection, and real Postbox for local content consumption, view-once expiry, resumed
 ordinary receipts, and persisted schedule rebasing after uploads. Send Now must omit the automatic schedule for
 the whole batch but leave manual dates, repeat periods, paid authorization and later delayed sends intact. These are deterministic transport regressions,
@@ -106,7 +109,7 @@ should be visible without scrolling, opening and closing the page should not cli
 privacy switches should remain visible and update independently in English/Chinese and light/dark appearances. Fixture
 settings rendering is not evidence of an authenticated account or an iOS 15 device launch.
 The release run selects `LocalControlsUITests`: four Chats taps must stay put, and bursts of five, eight, nine or
-ten must open one Local Privacy page. Check the live story header, Send Now menu, profile rating and mutual flags
+ten must open one Local Privacy page. Check the live story header, Send Now menu, profile rating, Money balance and mutual flags
 before and after changing settings. The tab controller, menu, header and contact rows are production components;
 the sample data, long-press source and action readout are fixtures. Network serialization is tested separately.
 The exporter works on a writable copy of Bazel's read-only xcresult, retaining the original test failure status.

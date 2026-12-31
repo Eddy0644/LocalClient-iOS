@@ -29,16 +29,16 @@ def main(udid, output, archive, recognize):
         env["SIMCTL_CHILD_DYLD_FALLBACK_LIBRARY_PATH"] = str(swift)
 
     with tempfile.TemporaryDirectory() as staging:
-        app = ci._stage_app(archive, Path(staging), standalone=True)
+        app = ci._stage_app(archive, Path(staging), standalone=True, simulator=True)
         sim("install", str(app))
-    data = Path(sim("get_app_container", ci.DIRECT_ID, "data"))
+    data = Path(sim("get_app_container", ci.BUNDLE_ID, "data"))
     base = data / "Library/Application Support/LocalClient"
     root = base / "telegram-data"
     if base.exists():
         raise RuntimeError("Expected a fresh simulator installation")
 
     def launch(phase, expected):
-        print(phase, sim("launch", ci.DIRECT_ID, env=env))
+        print(phase, sim("launch", ci.BUNDLE_ID, env=env))
         screenshot = output / f"{phase}.png"
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
@@ -49,7 +49,7 @@ def main(udid, output, archive, recognize):
             if result.returncode == 0:
                 print(f"{phase}: visible {expected}")
                 time.sleep(1)
-                sim("terminate", ci.DIRECT_ID)
+                sim("terminate", ci.BUNDLE_ID)
                 return
             if result.returncode != 1:
                 result.check_returncode()

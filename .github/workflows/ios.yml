@@ -116,6 +116,7 @@ jobs:
       - name: Build full simulator app for direct launch
         run: |
           set -euo pipefail
+          printf 'build --define=directLaunchSimulator=true\nbuild --//Telegram:disableExtensions\n' >> build-input/ci.bazelrc
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$RUNNER_TEMP/bazel" build \
             --configurationPath=build-input/ci-configuration.json \

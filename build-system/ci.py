@@ -132,33 +132,35 @@ def extract_app(archive, destination):
         (destination / member.filename).chmod(mode or (0o755 if member.is_dir() else 0o644))
 
 
-def _prepare_standalone(app):
+def _prepare_standalone(app, *, simulator=False):
     # Only touch the extracted staging copy. No extension can access the private data directory.
     info_path = app / "Info.plist"
     info = plistlib.loads(info_path.read_bytes())
     if info["CFBundleIdentifier"] != BUNDLE_ID:
         raise ValueError("Unexpected application identifier")
-    info["CFBundleIdentifier"] = DIRECT_ID
     info["LocalClientStandalone"] = True
-    if "BGTaskSchedulerPermittedIdentifiers" in info:
-        info["BGTaskSchedulerPermittedIdentifiers"] = [
-            identifier.replace(BUNDLE_ID + ".", DIRECT_ID + ".", 1)
-            for identifier in info["BGTaskSchedulerPermittedIdentifiers"]
-        ]
-    for item in info.get("CFBundleURLTypes", []):
-        if "CFBundleURLName" in item:
-            item["CFBundleURLName"] = item["CFBundleURLName"].replace(BUNDLE_ID, DIRECT_ID, 1)
+    # A simulator uses its linked App ID. A device signer assigns the final ID at signing.
+    if not simulator:
+        info["CFBundleIdentifier"] = DIRECT_ID
+        if "BGTaskSchedulerPermittedIdentifiers" in info:
+            info["BGTaskSchedulerPermittedIdentifiers"] = [
+                identifier.replace(BUNDLE_ID + ".", DIRECT_ID + ".", 1)
+                for identifier in info["BGTaskSchedulerPermittedIdentifiers"]
+            ]
+        for item in info.get("CFBundleURLTypes", []):
+            if "CFBundleURLName" in item:
+                item["CFBundleURLName"] = item["CFBundleURLName"].replace(BUNDLE_ID, DIRECT_ID, 1)
     info_path.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
     if (app / "PlugIns").is_dir():
         shutil.rmtree(app / "PlugIns")
 
 
-def _stage_app(source, staging, *, standalone):
+def _stage_app(source, staging, *, standalone, simulator=False):
     with zipfile.ZipFile(source) as archive:
         extract_app(archive, staging)
     app = staging / "Payload/Telegram.app"
     if standalone:
-        _prepare_standalone(app)
+        _prepare_standalone(app, simulator=simulator)
     # These are Bazel inputs, not valid Apple provisioning profiles.
     for profile in app.rglob("embedded.mobileprovision"):
         profile.unlink()
@@ -170,6 +172,10 @@ def _stage_app(source, staging, *, standalone):
     bundles = sorted(app.rglob("*.appex"), key=lambda path: len(path.parts), reverse=True) + [app]
     entitlements_path = staging / "entitlements.plist"
     for bundle in bundles:
+        if simulator:
+            # The host is macOS: device claims such as get-task-allow cannot be signed here.
+            subprocess.run(signing + [str(bundle)], check=True)
+            continue
         info = plistlib.loads((bundle / "Info.plist").read_bytes())
         # The user's signer supplies the actual App ID, prefix and profile. Never carry over
         # TrollStore's synthetic team, push entitlement or shared Keychain group to Direct.

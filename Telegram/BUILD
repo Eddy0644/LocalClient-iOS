@@ -97,6 +97,11 @@ config_setting(
 )
 
 config_setting(
+    name = "directLaunchSimulator",
+    define_values = {"directLaunchSimulator": "true"},
+)
+
+config_setting(
     name = "disableProvisioningProfilesSetting",
     flag_values = {
         ":disableProvisioningProfiles": "True",
@@ -584,6 +589,13 @@ official_background_gpu_fragment = """
 <true/>
 """
 background_gpu_fragment = official_background_gpu_fragment if telegram_bundle_id == "ph.telegra.Telegraph" else ""
+
+# Simulator capabilities are linked into the executable, independently of the host signature.
+plist_fragment(
+    name = "DirectSimulatorEntitlements",
+    extension = "entitlements",
+    template = "<key>application-identifier</key><string>{}.{}</string>".format(telegram_team_id, telegram_bundle_id),
+)
 
 plist_fragment(
     name = "TelegramEntitlements",
@@ -1915,7 +1927,10 @@ ios_application(
         ":disableProvisioningProfilesSetting": None,
         "//conditions:default": ":Telegram_xcode_profile" if telegram_use_xcode_managed_codesigning else "@build_configuration//provisioning:Telegram.mobileprovision",
     }),
-    entitlements = ":TelegramEntitlements.entitlements",
+    entitlements = select({
+        ":directLaunchSimulator": ":DirectSimulatorEntitlements.entitlements",
+        "//conditions:default": ":TelegramEntitlements.entitlements",
+    }),
     infoplists = [
         ":TelegramInfoPlist",
         ":BuildNumberInfoPlist",

@@ -149,6 +149,18 @@ class PackagePolicyTests(unittest.TestCase):
         self.assertFalse((app / "PlugIns").exists())
         self.assertIn(ci.BUNDLE_ID + ".Share", self.verify()["verified_bundles"])
 
+    def test_simulator_preserves_the_linked_identifier_without_plugins(self):
+        self.archive()
+        staging = Path(self.temporary.name) / "simulator"
+        with zipfile.ZipFile(self.path) as archive:
+            ci.extract_app(archive, staging)
+        app = staging / "Payload/Telegram.app"
+        ci._prepare_standalone(app, simulator=True)
+        info = plistlib.loads((app / "Info.plist").read_bytes())
+        self.assertEqual(info["CFBundleIdentifier"], ci.BUNDLE_ID)
+        self.assertIs(info["LocalClientStandalone"], True)
+        self.assertFalse((app / "PlugIns").exists())
+
     def test_standalone_rejects_wrong_storage_mode_group_claims_and_extensions(self):
         for marker, claims, plugin, error in [
             (False, {"get-task-allow": False}, False, "storage mode"),

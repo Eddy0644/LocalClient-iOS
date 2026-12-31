@@ -11,3 +11,11 @@ swift_library(
     ],
     visibility = ["//visibility:public"],
 )
+
+swift_library(
+    name = "PasscodeStorageTestsLib",
+    testonly = True,
+    srcs = ["Tests/PasscodeStorageTests.swift"],
+    deps = [":PasscodeCore"],
+    visibility = ["//submodules/TelegramCore:__pkg__"],
+)

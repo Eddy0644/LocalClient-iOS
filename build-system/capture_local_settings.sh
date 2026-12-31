@@ -87,7 +87,11 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 TEST_LOGS="${UI_TEST_LOGS:-bazel-testlogs/Tests/LocalSettingsHarness/LocalSettingsUITests}"
-if [[ "$TEST_LOGS" == "bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests" ]]; then
+if [[ "$TEST_LOGS" == "direct-launch" ]]; then
+cat > "$OUT/expected-visual-invariants.log" <<'EOF'
+Full Direct app, with no App Group or extensions, on a fresh simulator. Both the light cold launch and dark relaunch must leave the launch screen for the Telegram welcome page with a visible, unobstructed Start Messaging button. No stuck blank window, storage alert, or crash. A deliberate private storage failure on the final launch must show an actionable storage error instead of a blank screen.
+EOF
+elif [[ "$TEST_LOGS" == "bazel-testlogs/Tests/ChatLifecycleHarness/ChatLifecycleUITests" ]]; then
 cat > "$OUT/expected-visual-invariants.log" <<'EOF'
 Evidence scope: production nativeWindowHostView -> Window1 -> NavigationController -> real composer/editor. The small screen consumes ContainerViewLayout, never keyboard notifications or an independently written keyboard height. Isolated offline Account/Postbox, production enqueue, send coordinator and draft codec; not full authenticated ChatControllerNode, a photo/voice picker, iOS15 runtime, or physical-device proof.
 Keyboard: on each of three focus/type/dismiss cycles the composer must lift above the real software keyboard, settle without overlap, and return within 2pt of resting Y when hidden. The formerly covered Page action must receive a touch. Examine all moving frames for clipping, separation, and a panel lagging or snapping independently; do not infer animation quality from settled assertions.
@@ -144,6 +148,10 @@ if ! kill -0 "$REC" 2>/dev/null; then
 fi
 if ! stop_recording; then
   if [ "$STATUS" -eq 0 ]; then STATUS=1; fi
+fi
+if [[ "$TEST_LOGS" == "direct-launch" ]]; then
+  # simctl launches the actual app; screenshots are captured directly, not via XCTest.
+  exit "$STATUS"
 fi
 echo "Recording stopped; exporting native test evidence."
 

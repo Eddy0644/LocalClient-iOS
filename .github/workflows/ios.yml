@@ -88,6 +88,24 @@ jobs:
           done < "$RUNNER_TEMP/native-targets"
           exit "$FAILED"
 
+      - name: Build full simulator app for direct launch
+        run: |
+          set -euo pipefail
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="$RUNNER_TEMP/bazel" build \
+            --configurationPath=build-input/ci-configuration.json \
+            --codesigningInformationPath=build-input/codesigning \
+            --configuration=debug_sim_arm64 --buildNumber=10000 \
+            --target=//Telegram:Telegram 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simulator-app-${{ github.run_number }}
+          path: bazel-bin/Telegram/Telegram.ipa
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Export prebuilt native tests
         shell: bash
         run: |
@@ -425,8 +443,60 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  direct_launch:
+    needs: build_native_tests
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: simulator-app-${{ github.run_number }}
+          path: ${{ runner.temp }}/simulator-app
+      - name: Prepare clean iPhone 16
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+          xcrun simctl list runtimes
+          DEVICE=$(xcrun simctl create DirectLaunchCI com.apple.CoreSimulator.SimDeviceType.iPhone-16 com.apple.CoreSimulator.SimRuntime.iOS-18-6)
+          echo "CI_SIMULATOR_UDID=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$DEVICE"
+          xcrun swiftc build-system/tests/recognize_launch.swift -o "$RUNNER_TEMP/recognize-launch"
+      - name: Check private storage and welcome screen across launches
+        run: |
+          OUT="$RUNNER_TEMP/direct-launch"
+          UI_TEST_LOGS=direct-launch bash build-system/capture_local_settings.sh "$OUT" "$CI_SIMULATOR_UDID" -- \
+            python3 -u build-system/check_direct_launch.py "$CI_SIMULATOR_UDID" "$OUT" \
+            "$RUNNER_TEMP/simulator-app/Telegram.ipa" "$RUNNER_TEMP/recognize-launch"
+      - name: Preserve simulator crash evidence
+        if: failure() && env.CI_SIMULATOR_UDID != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/direct-launch"
+          find "$HOME/Library/Logs/DiagnosticReports" -name 'Telegram-*.ips' -exec cp {} "$RUNNER_TEMP/direct-launch/" \;
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: direct-launch-proof-${{ github.run_number }}
+          path: ${{ runner.temp }}/direct-launch/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Release owned simulator
+        if: always() && env.CI_SIMULATOR_UDID != ''
+        run: |
+          xcrun simctl shutdown "$CI_SIMULATOR_UDID" || true
+          xcrun simctl delete "$CI_SIMULATOR_UDID"
+
   build_device:
-    needs: [native_tests, native_ipad_tests]
+    needs: [native_tests, native_ipad_tests, direct_launch]
     runs-on: xcode-27
     timeout-minutes: 360
     steps:
@@ -469,7 +539,16 @@ jobs:
             --codesigningInformationPath=build-input/codesigning \
             --configuration=release_arm64 \
             --buildNumber="$((GITHUB_RUN_NUMBER + 27))" 2>&1 | tee "$RUNNER_TEMP/build.log"
-          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/tg8LocalClient.ipa
+          python3 build-system/ci.py package bazel-bin/Telegram/Telegram.ipa build/artifacts/tg9LocalClient.ipa
+          python3 build-system/ci.py package --standalone bazel-bin/Telegram/Telegram.ipa build/direct/tg9LocalClient-Direct.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-direct-${{ github.run_number }}
+          path: build/direct/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
 
       - uses: actions/upload-artifact@v4
         with:

@@ -7,7 +7,13 @@ import SwiftSignalKit
 public struct PasscodeConfiguration: Equatable, Sendable {
     public enum ProcessRole: Equatable, Sendable {
         case mainApp
+        /// A main app packaged without extensions or an App Group entitlement.
+        case standaloneApp
         case appExtension
+
+        fileprivate var isMainApp: Bool {
+            return self == .mainApp || self == .standaloneApp
+        }
     }
 
     public let appGroupIdentifier: String
@@ -51,7 +57,7 @@ public final class PasscodeEnvironment: @unchecked Sendable {
             guard current == configuration else { throw PasscodeError.unavailable }
             return
         }
-        guard configuration.processRole != .mainApp || privateAccessGroup != nil else { throw PasscodeError.unavailable }
+        guard !configuration.processRole.isMainApp || privateAccessGroup != nil else { throw PasscodeError.unavailable }
         self.configuration = configuration
         self.resolvePrivateAccessGroup = privateAccessGroup
     }
@@ -66,20 +72,23 @@ public final class PasscodeEnvironment: @unchecked Sendable {
     public var isMainApp: Bool {
         self.mutex.lock()
         defer { self.mutex.unlock() }
-        return self.configuration?.processRole == .mainApp
+        return self.configuration?.processRole.isMainApp == true
     }
 
     public func sharedAccessGroup() throws -> String {
         self.mutex.lock()
         defer { self.mutex.unlock() }
         guard let configuration = self.configuration else { throw PasscodeError.unavailable }
+        if configuration.processRole == .standaloneApp {
+            return try self.privateAccessGroupLocked()
+        }
         return configuration.appGroupIdentifier
     }
 
     func biometricKeychainService() throws -> String {
         self.mutex.lock()
         defer { self.mutex.unlock() }
-        guard let configuration = self.configuration, configuration.processRole == .mainApp,
+        guard let configuration = self.configuration, configuration.processRole.isMainApp,
               let service = configuration.biometricKeychainService, !service.isEmpty else {
             throw PasscodeError.unavailable
         }
@@ -89,7 +98,11 @@ public final class PasscodeEnvironment: @unchecked Sendable {
     public func privateAccessGroup() throws -> String {
         self.mutex.lock()
         defer { self.mutex.unlock() }
-        guard let configuration = self.configuration, configuration.processRole == .mainApp else { throw PasscodeError.unavailable }
+        return try self.privateAccessGroupLocked()
+    }
+
+    private func privateAccessGroupLocked() throws -> String {
+        guard let configuration = self.configuration, configuration.processRole.isMainApp else { throw PasscodeError.unavailable }
         if let group = self.resolvedPrivateAccessGroup { return group }
         guard let group = self.resolvePrivateAccessGroup?(), !group.isEmpty else {
             throw PasscodeError.unavailable

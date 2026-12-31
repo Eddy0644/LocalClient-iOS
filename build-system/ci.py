@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build without an Apple identity, then package an entitlement-bearing TrollStore IPA."""
+"""Package a grouped TrollStore app or a standalone app for local distribution signing."""
 
 import argparse
 from datetime import datetime, timedelta
@@ -9,6 +9,7 @@ import os
 from pathlib import Path, PurePosixPath
 import plistlib
 import re
+import shutil
 import stat
 import struct
 import subprocess
@@ -17,6 +18,7 @@ import zipfile
 
 
 BUNDLE_ID = "org.eddy0644.localclient"
+DIRECT_ID = BUNDLE_ID + ".direct"
 TEAM_ID = "EDDY000001"
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 
@@ -130,32 +132,63 @@ def extract_app(archive, destination):
         (destination / member.filename).chmod(mode or (0o755 if member.is_dir() else 0o644))
 
 
-def package(source, destination):
+def _prepare_standalone(app):
+    # Only touch the extracted staging copy. No extension can access the private data directory.
+    info_path = app / "Info.plist"
+    info = plistlib.loads(info_path.read_bytes())
+    if info["CFBundleIdentifier"] != BUNDLE_ID:
+        raise ValueError("Unexpected application identifier")
+    info["CFBundleIdentifier"] = DIRECT_ID
+    info["LocalClientStandalone"] = True
+    if "BGTaskSchedulerPermittedIdentifiers" in info:
+        info["BGTaskSchedulerPermittedIdentifiers"] = [
+            identifier.replace(BUNDLE_ID + ".", DIRECT_ID + ".", 1)
+            for identifier in info["BGTaskSchedulerPermittedIdentifiers"]
+        ]
+    for item in info.get("CFBundleURLTypes", []):
+        if "CFBundleURLName" in item:
+            item["CFBundleURLName"] = item["CFBundleURLName"].replace(BUNDLE_ID, DIRECT_ID, 1)
+    info_path.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+    if (app / "PlugIns").is_dir():
+        shutil.rmtree(app / "PlugIns")
+
+
+def _stage_app(source, staging, *, standalone):
+    with zipfile.ZipFile(source) as archive:
+        extract_app(archive, staging)
+    app = staging / "Payload/Telegram.app"
+    if standalone:
+        _prepare_standalone(app)
+    # These are Bazel inputs, not valid Apple provisioning profiles.
+    for profile in app.rglob("embedded.mobileprovision"):
+        profile.unlink()
+    signing = ["/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none"]
+    # Sign inside-out, without --deep signing or granting app entitlements to libraries.
+    libraries = list(app.rglob("*.dylib")) + list(app.rglob("*.framework"))
+    for library in sorted(libraries, key=lambda path: len(path.parts), reverse=True):
+        subprocess.run(signing + [str(library)], check=True)
+    bundles = sorted(app.rglob("*.appex"), key=lambda path: len(path.parts), reverse=True) + [app]
+    entitlements_path = staging / "entitlements.plist"
+    for bundle in bundles:
+        info = plistlib.loads((bundle / "Info.plist").read_bytes())
+        # The user's signer supplies the actual App ID, prefix and profile. Never carry over
+        # TrollStore's synthetic team, push entitlement or shared Keychain group to Direct.
+        claims = {"get-task-allow": False} if standalone else bundle_entitlements(info["CFBundleIdentifier"])
+        entitlements_path.write_bytes(plistlib.dumps(claims))
+        subprocess.run(signing + ["--generate-entitlement-der", "--entitlements", str(entitlements_path), str(bundle)], check=True)
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+    return app
+
+
+def package(source, destination, *, standalone=False):
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temporary:
         staging = Path(temporary)
-        with zipfile.ZipFile(source) as archive:
-            extract_app(archive, staging)
-        app = staging / "Payload/Telegram.app"
-        # These are Bazel inputs, not valid Apple provisioning profiles.
-        for profile in app.rglob("embedded.mobileprovision"):
-            profile.unlink()
-        signing = ["/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none"]
-        # Sign inside-out, without --deep signing or granting app entitlements to libraries.
-        libraries = list(app.rglob("*.dylib")) + list(app.rglob("*.framework"))
-        for library in sorted(libraries, key=lambda path: len(path.parts), reverse=True):
-            subprocess.run(signing + [str(library)], check=True)
-        bundles = sorted(app.rglob("*.appex"), key=lambda path: len(path.parts), reverse=True) + [app]
-        entitlements_path = staging / "entitlements.plist"
-        for bundle in bundles:
-            info = plistlib.loads((bundle / "Info.plist").read_bytes())
-            entitlements_path.write_bytes(plistlib.dumps(bundle_entitlements(info["CFBundleIdentifier"])))
-            subprocess.run(signing + ["--generate-entitlement-der", "--entitlements", str(entitlements_path), str(bundle)], check=True)
-        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+        _stage_app(source, staging, standalone=standalone)
         destination.unlink(missing_ok=True)
         subprocess.run(["zip", "-q", "-r", str(destination.resolve()), "Payload"], cwd=staging, check=True)
 
-    metadata = verify(destination)
+    metadata = verify(destination, standalone=standalone)
     metadata.update(commit=os.environ.get("GITHUB_SHA"), run=os.environ.get("GITHUB_RUN_ID"))
     destination.with_suffix(".ipa.sha256").write_text(f"{metadata['sha256']}  {destination.name}\n")
     destination.with_suffix(".build.json").write_text(json.dumps(metadata, indent=2) + "\n")
@@ -220,13 +253,17 @@ def inspect_macho(binary):
     return entitlements, has_der
 
 
-def verify(path):
+def verify(path, *, standalone=False):
     with zipfile.ZipFile(path) as archive:
         root = "Payload/Telegram.app/"
         info = plistlib.loads(archive.read(root + "Info.plist"))
-        if info["CFBundleIdentifier"] != BUNDLE_ID:
+        if info["CFBundleIdentifier"] != (DIRECT_ID if standalone else BUNDLE_ID):
             raise ValueError("Unexpected application identifier")
+        if info.get("LocalClientStandalone", False) is not standalone:
+            raise ValueError("Incorrect storage mode for this package")
         names = set(archive.namelist())
+        if standalone and any(name.startswith(root + "PlugIns/") or ".appex/" in name for name in names):
+            raise ValueError("Standalone package must not contain extensions")
         if any(name.endswith("embedded.mobileprovision") for name in names):
             raise ValueError("Distribution must not contain a placeholder provisioning profile")
         verified_bundles = []
@@ -244,7 +281,10 @@ def verify(path):
             if str(bundle / "_CodeSignature/CodeResources") not in names:
                 raise ValueError(f"Missing resource seal: {bundle}")
             if bundle.suffix in (".app", ".appex"):
-                if entitlements != bundle_entitlements(bundle_info["CFBundleIdentifier"]):
+                if standalone:
+                    if name != root + "Info.plist" or entitlements != {"get-task-allow": False}:
+                        raise ValueError(f"Unexpected standalone app or entitlements: {bundle}")
+                elif entitlements != bundle_entitlements(bundle_info["CFBundleIdentifier"]):
                     raise ValueError(f"Incorrect App Group, Keychain or identity entitlements: {bundle}")
                 if not has_der:
                     raise ValueError(f"Missing iOS 15 DER entitlements: {bundle}")
@@ -271,7 +311,7 @@ def verify(path):
         "minimum_os": info["MinimumOSVersion"],
         "signed": True,
         "signing": "ad-hoc",
-        "installation": "TrollStore",
+        "installation": "Requires distribution re-signing" if standalone else "TrollStore",
         "apple_distribution_signed": False,
         "verified_bundles": verified_bundles,
         "sha256": digest.hexdigest(),
@@ -287,12 +327,14 @@ if __name__ == "__main__":
     packaging = commands.add_parser("package")
     packaging.add_argument("source", type=Path)
     packaging.add_argument("destination", type=Path)
+    packaging.add_argument("--standalone", action="store_true")
     verification = commands.add_parser("verify")
     verification.add_argument("ipa", type=Path)
+    verification.add_argument("--standalone", action="store_true")
     arguments = parser.parse_args()
     if arguments.command == "configure":
         configure()
     elif arguments.command == "package":
-        package(arguments.source, arguments.destination)
+        package(arguments.source, arguments.destination, standalone=arguments.standalone)
     else:
-        verify(arguments.ipa)
+        verify(arguments.ipa, standalone=arguments.standalone)

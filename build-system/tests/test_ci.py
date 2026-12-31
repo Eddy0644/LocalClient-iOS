@@ -130,6 +130,45 @@ class PackagePolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unexpected archive member"):
                 ci.extract_app(archive, Path(self.temporary.name))
 
+    def test_standalone_is_separate_from_the_grouped_app_and_has_no_plugins(self):
+        self.archive()
+        staging = Path(self.temporary.name) / "staging"
+        with zipfile.ZipFile(self.path) as archive:
+            ci.extract_app(archive, staging)
+        app = staging / "Payload/Telegram.app"
+        info = plistlib.loads((app / "Info.plist").read_bytes())
+        info["BGTaskSchedulerPermittedIdentifiers"] = [ci.BUNDLE_ID + ".cleanup"]
+        info["CFBundleURLTypes"] = [{"CFBundleURLName": ci.BUNDLE_ID, "CFBundleURLSchemes": ["tg"]}]
+        (app / "Info.plist").write_bytes(plistlib.dumps(info))
+        ci._prepare_standalone(app)
+        direct = plistlib.loads((app / "Info.plist").read_bytes())
+        self.assertNotEqual(direct["CFBundleIdentifier"], ci.BUNDLE_ID)
+        self.assertIs(direct["LocalClientStandalone"], True)
+        self.assertEqual(direct["BGTaskSchedulerPermittedIdentifiers"], [ci.DIRECT_ID + ".cleanup"])
+        self.assertEqual(direct["CFBundleURLTypes"], [{"CFBundleURLName": ci.DIRECT_ID, "CFBundleURLSchemes": ["tg"]}])
+        self.assertFalse((app / "PlugIns").exists())
+        self.assertIn(ci.BUNDLE_ID + ".Share", self.verify()["verified_bundles"])
+
+    def test_standalone_rejects_wrong_storage_mode_group_claims_and_extensions(self):
+        for marker, claims, plugin, error in [
+            (False, {"get-task-allow": False}, False, "storage mode"),
+            (True, ci.bundle_entitlements(ci.BUNDLE_ID), False, "entitlements"),
+            (True, {"get-task-allow": True}, False, "entitlements"),
+            (True, {"get-task-allow": False}, True, "extensions"),
+        ]:
+            with self.subTest(error=error), zipfile.ZipFile(self.path, "w") as archive:
+                root = "Payload/Telegram.app/"
+                archive.writestr(root + "Info.plist", plistlib.dumps({
+                    "CFBundleIdentifier": ci.DIRECT_ID, "CFBundleExecutable": "Client",
+                    "MinimumOSVersion": "15.0", "LocalClientStandalone": marker,
+                }))
+                archive.writestr(root + "Client", macho(claims))
+                archive.writestr(root + "_CodeSignature/CodeResources", plistlib.dumps({}))
+                if plugin:
+                    archive.writestr(root + "PlugIns/Share.appex/Client", b"unexpected")
+            with self.assertRaisesRegex(ValueError, error):
+                ci.verify(self.path, standalone=True)
+
     @unittest.skipUnless(sys.platform == "darwin", "Requires the real Apple device linker and codesign")
     def test_native_packager_embeds_entitlements_in_app_and_extension(self):
         staging = Path(self.temporary.name) / "input"
@@ -160,6 +199,15 @@ class PackagePolicyTests(unittest.TestCase):
         self.assertEqual(set(result["verified_bundles"]), {ci.BUNDLE_ID, ci.BUNDLE_ID + ".Share"})
         self.assertEqual(result["signing"], "ad-hoc")
         self.assertEqual(self.path.with_suffix(".ipa.sha256").read_text(), f"{result['sha256']}  {self.path.name}\n")
+        direct = self.path.with_name("Direct.ipa")
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.package(source, direct, standalone=True)
+            standalone = ci.verify(direct, standalone=True)
+        self.assertEqual(standalone["verified_bundles"], [ci.DIRECT_ID])
+        self.assertFalse(standalone["apple_distribution_signed"])
+        with self.assertRaisesRegex(ValueError, "application identifier"):
+            ci.verify(direct)
+        self.assertEqual(self.verify(), result)
 
 
 if __name__ == "__main__":

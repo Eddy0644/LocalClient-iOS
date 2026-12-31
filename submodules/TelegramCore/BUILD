@@ -112,7 +112,7 @@ ios_unit_test(
     minimum_os_version = "15.0",
     runner = ":LocalPrivacySettingsTestRunner",
     test_host = "//Tests/LocalSettingsHarness:LocalSettingsHarness",
-    deps = [":LocalPrivacySettingsTestsLib"],
+    deps = [":LocalPrivacySettingsTestsLib", "//submodules/PasscodeCore:PasscodeStorageTestsLib"],
     visibility = ["//visibility:public"],
 )
 
